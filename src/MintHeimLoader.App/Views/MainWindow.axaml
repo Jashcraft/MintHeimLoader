@@ -425,7 +425,7 @@
                                         </StackPanel>
 
                                         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
-                                                   Text="Tip: BepInEx doesn't draw anything on Valheim's main menu or open a console under Proton. The plugin list above, read straight from BepInEx's own log, is how you can tell a mod really loaded." />
+                                                   Text="Tip: BepInEx doesn't draw anything on Valheim's main menu or open a console. The plugin list above, read straight from BepInEx's own log, is how you can tell a mod really loaded." />
                                     </StackPanel>
                                 </ScrollViewer>
                             </DataTemplate>

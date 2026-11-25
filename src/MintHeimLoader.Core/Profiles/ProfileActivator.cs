@@ -29,6 +29,9 @@ public sealed class ProfileActivator
 
         Deactivate();
 
+        // Profiles installed before scripts were made executable are repaired here.
+        ScriptPermissions.FixOverlay(overlayPath);
+
         var entries = Directory.EnumerateFileSystemEntries(overlayPath).Select(Path.GetFileName).OfType<string>().ToList();
 
         // Check everything before creating anything so a conflict leaves the game folder untouched.

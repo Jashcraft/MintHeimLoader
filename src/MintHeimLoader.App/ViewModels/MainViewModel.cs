@@ -18,8 +18,6 @@ namespace MintHeimLoader.App.ViewModels;
 
 public partial class MainViewModel : ViewModelBase
 {
-    public const string SteamLaunchOption = "WINEDLLOVERRIDES=\"winhttp=n,b\" %command%";
-
     private readonly ProfileStore _store = new(AppPaths.DataRoot);
     private readonly ModInstaller _installer;
     private readonly ThunderstoreClient _client;
@@ -317,9 +315,11 @@ public partial class MainViewModel : ViewModelBase
             var overlay = _profile is null ? null : _store.OverlayPath(_profile.Name);
             var log = overlay is null ? null : BepInExLog.Read(Path.Combine(overlay, "BepInEx", "LogOutput.log"));
 
+            var roots = GameLocator.SteamRoots(home).ToList();
             Setup.Apply(SetupChecker.Evaluate(new SetupInputs(
                 _gameDirectory, _profile, overlay, _activator?.ActiveOverlay,
-                SteamLaunchOptions.Find(GameLocator.SteamAppId, GameLocator.SteamRoots(home)), log)));
+                SteamLaunchOptions.Find(GameLocator.SteamAppId, roots), log,
+                LaunchModeDetector.Detect(_gameDirectory, GameLocator.SteamAppId, roots))));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

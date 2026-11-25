@@ -6,7 +6,8 @@ namespace MintHeimLoader.Core.Diagnostics;
 public enum CheckState { Pass, Fail, Warning, Unknown }
 
 /// <param name="Fix">What to do about it, or null when there is nothing to do.</param>
-public sealed record CheckResult(string Title, CheckState State, string Detail, string? Fix = null);
+/// <param name="Copy">Text worth putting on the clipboard to carry out the fix, if any.</param>
+public sealed record CheckResult(string Title, CheckState State, string Detail, string? Fix = null, string? Copy = null);
 
 public sealed record ModLoadStatus(string FullName, string Name, CheckState State, string Detail);
 
@@ -29,7 +30,8 @@ public sealed record SetupInputs(
     string? OverlayPath,
     string? ActiveOverlay,
     LaunchOptionsLookup LaunchOptions,
-    LaunchLog? Log);
+    LaunchLog? Log,
+    LaunchMode Mode = LaunchMode.Proton);
 
 /// <summary>
 /// Works out, in the order things must happen, whether BepInEx and the selected profile's mods are really
@@ -37,13 +39,26 @@ public sealed record SetupInputs(
 /// </summary>
 public static partial class SetupChecker
 {
+    /// <summary>The launch option for the Windows build under Proton.</summary>
     public const string RecommendedLaunchOption = "WINEDLLOVERRIDES=\"winhttp=n,b\" %command%";
 
-    private static readonly string[] RequiredLoaderFiles =
-        ["winhttp.dll", "doorstop_config.ini", "BepInEx/core/BepInEx.Preloader.dll"];
+    /// <summary>The launch option for the native Linux build.</summary>
+    public const string NativeLaunchOption = "./start_game_bepinex.sh %command%";
+
+    public const string NativeScript = "start_game_bepinex.sh";
+
+    public static string LaunchOptionFor(LaunchMode mode) =>
+        mode == LaunchMode.Native ? NativeLaunchOption : RecommendedLaunchOption;
+
+    private static string[] RequiredLoaderFiles(LaunchMode mode) => mode == LaunchMode.Native
+        ? [NativeScript, "doorstop_libs/libdoorstop_x64.so", "BepInEx/core/BepInEx.Preloader.dll"]
+        : ["winhttp.dll", "doorstop_config.ini", "BepInEx/core/BepInEx.Preloader.dll"];
 
     [GeneratedRegex(@"winhttp\s*=\s*n", RegexOptions.IgnoreCase)]
     private static partial Regex WinHttpOverride();
+
+    [GeneratedRegex(@"start_game_bepinex\.sh")]
+    private static partial Regex NativeScriptLaunch();
 
     public static SetupReport Evaluate(SetupInputs input)
     {
@@ -76,14 +91,21 @@ public static partial class SetupChecker
             return new(title, CheckState.Fail, $"'{i.Profile.Name}' has no BepInEx yet, so nothing can load.",
                 "Install any mod from Browse. BepInEx is added automatically.");
 
-        var missing = RequiredLoaderFiles
+        var missing = RequiredLoaderFiles(i.Mode)
             .Where(f => !File.Exists(Path.Combine(i.OverlayPath, f)) && !File.Exists(Path.Combine(i.OverlayPath, f + ".old")))
             .ToList();
 
-        return missing.Count > 0
-            ? new(title, CheckState.Fail, $"BepInEx {loader.Version} is listed but these files are missing: {string.Join(", ", missing)}.",
-                "Uninstall BepInEx from the Installed tab and install a mod again to bring it back.")
-            : new(title, CheckState.Pass, $"BepInEx {loader.Version} is installed in '{i.Profile.Name}'.");
+        if (missing.Count > 0)
+            return new(title, CheckState.Fail, $"BepInEx {loader.Version} is listed but these files are missing: {string.Join(", ", missing)}.",
+                "Uninstall BepInEx from the Installed tab and install a mod again to bring it back.");
+
+        // Steam runs the script directly, and zips don't preserve the executable bit.
+        var script = Path.Combine(i.OverlayPath, NativeScript);
+        if (i.Mode == LaunchMode.Native && File.Exists(script) && !ScriptPermissions.IsExecutable(script))
+            return new(title, CheckState.Fail, $"{NativeScript} isn't marked executable, so Steam can't run it.",
+                "Click \"Activate selected profile\"; that fixes the permission.");
+
+        return new(title, CheckState.Pass, $"BepInEx {loader.Version} is installed in '{i.Profile.Name}'.");
     }
 
     private static CheckResult CheckActive(SetupInputs i)
@@ -120,24 +142,36 @@ public static partial class SetupChecker
     private static CheckResult CheckLaunchOption(SetupInputs i)
     {
         const string title = "Steam launch option is set";
-        var how = $"In Steam: right-click Valheim, Properties, General, Launch Options, then paste: {RecommendedLaunchOption}";
+        var native = i.Mode == LaunchMode.Native;
+        var wanted = LaunchOptionFor(i.Mode);
+        var how = $"In Steam: right-click Valheim, Properties, General, Launch Options, then paste: {wanted}";
 
         var lookup = i.LaunchOptions;
         if (!lookup.ConfigFound)
-            return new(title, CheckState.Unknown, "Couldn't read Steam's settings file to check.", how);
+            return new(title, CheckState.Unknown, "Couldn't read Steam's settings file to check.", how, wanted);
 
         var options = lookup.Options;
         if (string.IsNullOrWhiteSpace(options))
             return new(title, CheckState.Fail,
-                "No launch option is set. Without it Proton ignores BepInEx, so the game starts without mods.",
-                how + " (If you just set it, Steam can take a moment, or a restart, to save it.)");
+                native
+                    ? "No launch option is set. Without it Steam starts Valheim directly and BepInEx never gets a chance to load."
+                    : "No launch option is set. Without it Proton ignores BepInEx, so the game starts without mods.",
+                how + " (If you just set it, Steam can take a moment, or a restart, to save it.)", wanted);
 
-        if (!WinHttpOverride().IsMatch(options))
-            return new(title, CheckState.Fail, $"It's set to \"{options}\", which doesn't enable BepInEx.", how);
+        var matches = native ? NativeScriptLaunch().IsMatch(options) : WinHttpOverride().IsMatch(options);
+        if (!matches)
+        {
+            var wrongMode = native && WinHttpOverride().IsMatch(options);
+            return new(title, CheckState.Fail,
+                wrongMode
+                    ? $"It's set to \"{options}\", which is the option for the Windows build under Proton. Your Valheim is the native Linux build, so it does nothing."
+                    : $"It's set to \"{options}\", which doesn't enable BepInEx.",
+                how, wanted);
+        }
 
         return options.Contains("%command%", StringComparison.Ordinal)
             ? new(title, CheckState.Pass, options)
-            : new(title, CheckState.Warning, $"\"{options}\" is missing %command%, so Steam won't start the game with it.", how);
+            : new(title, CheckState.Warning, $"\"{options}\" is missing %command%, so Steam won't start the game with it.", how, wanted);
     }
 
     private static CheckResult CheckStarted(SetupInputs i, bool ready)

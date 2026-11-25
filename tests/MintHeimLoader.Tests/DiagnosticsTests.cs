@@ -410,3 +410,189 @@ public class SetupCheckerTests
         Assert.Equal("Disabled in this profile.", mod.Detail);
     }
 }
+
+public class NativeLinuxTests
+{
+    private static ModInstaller NewInstaller(TempDir dir, out ProfileStore store)
+    {
+        store = new ProfileStore(System.IO.Path.Combine(dir.Path, "data"));
+        return new ModInstaller(store);
+    }
+
+    private static string NativeLoaderZip(TempDir dir) => dir.Zip("loader.zip",
+        ("manifest.json", "{}"),
+        ("BepInExPack_Valheim/start_game_bepinex.sh", "#!/bin/sh"),
+        ("BepInExPack_Valheim/doorstop_libs/libdoorstop_x64.so", "x"),
+        ("BepInExPack_Valheim/BepInEx/core/BepInEx.Preloader.dll", "x"));
+
+    private static SetupReport RunNative(ProfileManifest profile, string overlay, string game, string? launch,
+        string? active = null) =>
+        SetupChecker.Evaluate(new SetupInputs(game, profile, overlay, active,
+            new LaunchOptionsLookup(true, launch), null, LaunchMode.Native));
+
+    [Fact]
+    public void InstalledShellScriptsAreExecutable()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDir();
+        var installer = NewInstaller(dir, out var store);
+        var profile = store.Create("Main");
+
+        installer.Install(profile, ModInstaller.LoaderPackage, "5.4.2300", NativeLoaderZip(dir), true);
+
+        Assert.True(ScriptPermissions.IsExecutable(System.IO.Path.Combine(store.OverlayPath("Main"), "start_game_bepinex.sh")));
+    }
+
+    [Fact]
+    public void ActivatingRepairsScriptsFromEarlierInstalls()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDir();
+        var overlay = System.IO.Path.Combine(dir.Path, "overlay");
+        Directory.CreateDirectory(overlay);
+        var script = System.IO.Path.Combine(overlay, "start_game_bepinex.sh");
+        File.WriteAllText(script, "#!/bin/sh");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var game = System.IO.Path.Combine(dir.Path, "Valheim");
+        Directory.CreateDirectory(game);
+
+        new ProfileActivator(game).Activate(overlay);
+
+        Assert.True(ScriptPermissions.IsExecutable(script));
+    }
+
+    [Fact]
+    public void NativeSetupPassesWithTheScriptLaunchOption()
+    {
+        using var dir = new TempDir();
+        var installer = NewInstaller(dir, out var store);
+        var profile = store.Create("Main");
+        installer.Install(profile, ModInstaller.LoaderPackage, "5.4.2300", NativeLoaderZip(dir), true);
+        var game = System.IO.Path.Combine(dir.Path, "Valheim");
+        Directory.CreateDirectory(game);
+        var overlay = store.OverlayPath("Main");
+        new ProfileActivator(game).Activate(overlay);
+
+        var report = RunNative(profile, overlay, game, SetupChecker.NativeLaunchOption, new ProfileActivator(game).ActiveOverlay);
+
+        Assert.All(report.Checks.Take(4), c => Assert.Equal(CheckState.Pass, c.State));
+    }
+
+    [Fact]
+    public void NativeSetupRejectsTheProtonLaunchOptionAndSaysWhy()
+    {
+        using var dir = new TempDir();
+        var installer = NewInstaller(dir, out var store);
+        var profile = store.Create("Main");
+        installer.Install(profile, ModInstaller.LoaderPackage, "5.4.2300", NativeLoaderZip(dir), true);
+
+        var report = RunNative(profile, store.OverlayPath("Main"), dir.Path, SetupChecker.RecommendedLaunchOption);
+
+        var check = report.Checks[3];
+        Assert.Equal(CheckState.Fail, check.State);
+        Assert.Contains("native Linux build", check.Detail);
+        Assert.Equal(SetupChecker.NativeLaunchOption, check.Copy);
+    }
+
+    [Fact]
+    public void NativeSetupFailsWhenNoLaunchOptionIsSet()
+    {
+        using var dir = new TempDir();
+        var installer = NewInstaller(dir, out var store);
+        var profile = store.Create("Main");
+        installer.Install(profile, ModInstaller.LoaderPackage, "5.4.2300", NativeLoaderZip(dir), true);
+
+        var report = RunNative(profile, store.OverlayPath("Main"), dir.Path, null);
+
+        Assert.Equal(CheckState.Fail, report.Checks[3].State);
+        Assert.Contains("./start_game_bepinex.sh", report.Checks[3].Fix);
+    }
+
+    [Fact]
+    public void NativeSetupFlagsANonExecutableScript()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDir();
+        var installer = NewInstaller(dir, out var store);
+        var profile = store.Create("Main");
+        installer.Install(profile, ModInstaller.LoaderPackage, "5.4.2300", NativeLoaderZip(dir), true);
+        var script = System.IO.Path.Combine(store.OverlayPath("Main"), "start_game_bepinex.sh");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        var report = RunNative(profile, store.OverlayPath("Main"), dir.Path, SetupChecker.NativeLaunchOption);
+
+        Assert.Equal(CheckState.Fail, report.Checks[1].State);
+        Assert.Contains("executable", report.Checks[1].Detail);
+    }
+
+    [Fact]
+    public void NativeSetupDoesNotDemandWinhttp()
+    {
+        using var dir = new TempDir();
+        var installer = NewInstaller(dir, out var store);
+        var profile = store.Create("Main");
+        installer.Install(profile, ModInstaller.LoaderPackage, "5.4.2300", NativeLoaderZip(dir), true);
+
+        var report = RunNative(profile, store.OverlayPath("Main"), dir.Path, SetupChecker.NativeLaunchOption);
+
+        Assert.Equal(CheckState.Pass, report.Checks[1].State);
+    }
+
+    private static string Steam(TempDir dir, string configVdf)
+    {
+        var root = System.IO.Path.Combine(dir.Path, "Steam");
+        Directory.CreateDirectory(System.IO.Path.Combine(root, "config"));
+        File.WriteAllText(System.IO.Path.Combine(root, "config", "config.vdf"), configVdf);
+        return root;
+    }
+
+    private static string GameWithNativeBuild(TempDir dir)
+    {
+        var game = System.IO.Path.Combine(dir.Path, "Valheim");
+        Directory.CreateDirectory(game);
+        File.WriteAllText(System.IO.Path.Combine(game, "valheim.x86_64"), "");
+        return game;
+    }
+
+    [Fact]
+    public void NativeBuildWithoutAForcedCompatToolIsNative()
+    {
+        using var dir = new TempDir();
+        var steam = Steam(dir, """
+            "InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" { "0" { "name" "proton_experimental" } } } } } }
+            """);
+
+        Assert.Equal(LaunchMode.Native, LaunchModeDetector.Detect(GameWithNativeBuild(dir), "892970", [steam]));
+    }
+
+    [Fact]
+    public void ForcingProtonForTheGameSwitchesToProton()
+    {
+        using var dir = new TempDir();
+        var steam = Steam(dir, """
+            "InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" { "892970" { "name" "proton_9" "config" "" } } } } } }
+            """);
+
+        Assert.Equal(LaunchMode.Proton, LaunchModeDetector.Detect(GameWithNativeBuild(dir), "892970", [steam]));
+    }
+
+    [Fact]
+    public void WithoutANativeExecutableItIsProton()
+    {
+        using var dir = new TempDir();
+        var game = System.IO.Path.Combine(dir.Path, "Valheim");
+        Directory.CreateDirectory(game);
+        File.WriteAllText(System.IO.Path.Combine(game, "valheim.exe"), "");
+
+        Assert.Equal(LaunchMode.Proton, LaunchModeDetector.Detect(game, "892970", []));
+    }
+
+    [Fact]
+    public void AnUnreadableSteamConfigFallsBackToNative()
+    {
+        using var dir = new TempDir();
+        var steam = Steam(dir, "\"broken\" {");
+
+        Assert.Equal(LaunchMode.Native, LaunchModeDetector.Detect(GameWithNativeBuild(dir), "892970", [steam]));
+    }
+}

@@ -88,6 +88,7 @@ public sealed class ModInstaller
 
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             entry.ExtractToFile(destination, overwrite: true);
+            if (destination.EndsWith(".sh", StringComparison.OrdinalIgnoreCase)) ScriptPermissions.MakeExecutable(destination);
             files.Add(relative);
         }
 

@@ -104,9 +104,8 @@ public partial class SetupViewModel : ViewModelBase
         for (var i = 0; i < report.Checks.Count; i++)
         {
             var c = report.Checks[i];
-            // The launch option is the one thing the user has to do by hand, so make it copyable.
-            var copy = i == 3 && c.State != CheckState.Pass ? SetupChecker.RecommendedLaunchOption : null;
-            Checks.Add(new CheckRowViewModel(c.Title, c.State, c.Detail, c.Fix, copy));
+            // The launch option is the one thing the user has to do by hand, so only offer to copy it while it's wrong.
+            Checks.Add(new CheckRowViewModel(c.Title, c.State, c.Detail, c.Fix, c.State == CheckState.Pass ? null : c.Copy));
         }
 
         foreach (var mod in report.Mods) Mods.Add(new ModLoadRowViewModel(mod));
