@@ -19,6 +19,7 @@ namespace MintHeimLoader.App.ViewModels;
 public partial class MainViewModel : ViewModelBase
 {
     private readonly ProfileStore _store = new(AppPaths.DataRoot);
+    private readonly LaunchHistoryStore _history = new(Path.Combine(AppPaths.DataRoot, "launch-history.json"));
     private readonly ModInstaller _installer;
     private readonly ThunderstoreClient _client;
     private readonly string? _gameDirectory;
@@ -316,10 +317,32 @@ public partial class MainViewModel : ViewModelBase
             var log = overlay is null ? null : BepInExLog.Read(Path.Combine(overlay, "BepInEx", "LogOutput.log"));
 
             var roots = GameLocator.SteamRoots(home).ToList();
+            var running = GameLocator.IsRunning();
+            var now = DateTimeOffset.UtcNow;
+
+            // BepInEx overwrites its log each launch, so remember every profile's latest one before it's lost.
+            var active = _activator?.ActiveOverlay;
+            var seen = new List<LaunchRecord>();
+            foreach (var name in _store.List())
+            {
+                var profileOverlay = _store.OverlayPath(name);
+                if (BepInExLog.Read(Path.Combine(profileOverlay, "BepInEx", "LogOutput.log")) is not { } profileLog) continue;
+
+                var isActive = active is not null
+                               && string.Equals(Path.GetFullPath(active).TrimEnd('/'), Path.GetFullPath(profileOverlay).TrimEnd('/'));
+                seen.Add(LaunchHistory.ToRecord(name, profileLog, LaunchHistory.Classify(profileLog, running && isActive, now)));
+            }
+
+            var history = _history.Add(seen);
+
             Setup.Apply(SetupChecker.Evaluate(new SetupInputs(
-                _gameDirectory, _profile, overlay, _activator?.ActiveOverlay,
+                _gameDirectory, _profile, overlay, active,
                 SteamLaunchOptions.Find(GameLocator.SteamAppId, roots), log,
-                LaunchModeDetector.Detect(_gameDirectory, GameLocator.SteamAppId, roots))));
+                LaunchModeDetector.Detect(_gameDirectory, GameLocator.SteamAppId, roots),
+                history, running, now)));
+
+            var playerLogs = GameLocator.PlayerLogDirectory(home);
+            Setup.GameLogFolder = File.Exists(Path.Combine(playerLogs, "Player.log")) ? playerLogs : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

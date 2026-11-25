@@ -51,6 +51,27 @@ public static partial class GameLocator
             yield return m.Groups[1].Value.Replace(@"\\", @"\");
     }
 
+    /// <summary>
+    /// Whether a <c>/proc/&lt;pid&gt;/cmdline</c> (NUL-separated) is the game itself: the native <c>valheim.x86_64</c> or
+    /// the Windows <c>valheim.exe</c> under Wine. Compares whole file names, so a shell that merely mentions
+    /// the name in a longer argument doesn't count.
+    /// </summary>
+    public static bool RunsValheim(string cmdline) =>
+        cmdline.Split('\0').Any(arg =>
+        {
+            var name = arg[(arg.LastIndexOfAny(['/', '\\']) + 1)..];
+            return name.Equals("valheim.x86_64", StringComparison.OrdinalIgnoreCase)
+                   || name.Equals("valheim.exe", StringComparison.OrdinalIgnoreCase);
+        });
+
+    /// <summary>Valheim's own log folder for the native build (the Windows build keeps it inside its Wine prefix).</summary>
+    public static string PlayerLogDirectory(string home)
+    {
+        var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (string.IsNullOrEmpty(config)) config = Path.Combine(home, ".config");
+        return Path.Combine(config, "unity3d", "IronGate", "Valheim");
+    }
+
     /// <summary>True if a Valheim process is running; swapping profiles underneath it would be unsafe.</summary>
     public static bool IsRunning()
     {
@@ -62,7 +83,7 @@ public static partial class GameLocator
             try
             {
                 var cmd = File.ReadAllText(Path.Combine(dir, "cmdline"));
-                if (cmd.Contains("valheim.exe", StringComparison.OrdinalIgnoreCase)) return true;
+                if (RunsValheim(cmd)) return true;
             }
             catch (IOException) { } // process exited while we were looking
             catch (UnauthorizedAccessException) { }

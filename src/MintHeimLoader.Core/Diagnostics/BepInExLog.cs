@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace MintHeimLoader.Core.Diagnostics;
 
-public sealed record LoadedPlugin(string Name, string Version);
+public sealed record LoadedPlugin(string Name, string Version, string? Guid = null);
 
 public sealed record LaunchLog(
     string Path,
@@ -13,7 +13,9 @@ public sealed record LaunchLog(
     IReadOnlyList<LoadedPlugin> Plugins,
     IReadOnlyList<string> Problems,
     bool ChainloaderFinished,
-    bool FatalError);
+    bool FatalError,
+    bool ReachedMenu = false,
+    DateTimeOffset? Started = null);
 
 /// <summary>
 /// Reads BepInEx's <c>LogOutput.log</c>, which is the ground truth for what actually loaded: BepInEx
@@ -31,8 +33,13 @@ public static partial class BepInExLog
     [GeneratedRegex(@"^BepInEx (?<version>\S+) - (?<game>.+?) \(")]
     private static partial Regex Header();
 
-    [GeneratedRegex(@"^Loading \[(?<name>.+) (?<version>\S+)\]$")]
+    // "Loading [Epic Loot 0.15.6] (randyknapp.mods.epicloot)"; older BepInEx omits the trailing GUID.
+    [GeneratedRegex(@"^Loading \[(?<name>.+) (?<version>\S+)\](?: \((?<guid>[^)]*)\))?$")]
     private static partial Regex PluginLoading();
+
+    // Valheim's own output, relayed by BepInEx: "11/24/2026 18:28:50: Loading: Done, Total time: 4.1"
+    [GeneratedRegex(@"^(?<time>\d\d/\d\d/\d{4} \d\d:\d\d:\d\d): (?<text>.*)$")]
+    private static partial Regex GameLine();
 
     public static LaunchLog? Read(string path)
     {
@@ -58,6 +65,8 @@ public static partial class BepInExLog
         var problems = new List<string>();
         var finished = false;
         var fatal = false;
+        var reachedMenu = false;
+        DateTimeOffset? started = null;
 
         foreach (var raw in text.Split('\n'))
         {
@@ -76,10 +85,24 @@ public static partial class BepInExLog
             }
 
             if (PluginLoading().Match(message) is { Success: true } plugin)
-                plugins.Add(new LoadedPlugin(plugin.Groups["name"].Value, plugin.Groups["version"].Value));
+                plugins.Add(new LoadedPlugin(plugin.Groups["name"].Value, plugin.Groups["version"].Value,
+                    plugin.Groups["guid"].Success ? plugin.Groups["guid"].Value : null));
 
             if (message.StartsWith("Chainloader startup complete", StringComparison.OrdinalIgnoreCase))
                 finished = true;
+
+            if (GameLine().Match(message) is { Success: true } gameLine)
+            {
+                if (started is null && DateTime.TryParseExact(gameLine.Groups["time"].Value, "MM/dd/yyyy HH:mm:ss",
+                        CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+                    started = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+
+                // Valheim only prints these once the first scene has loaded and the main menu is up.
+                var gameText = gameLine.Groups["text"].Value;
+                if (gameText.StartsWith("Loading: Done", StringComparison.Ordinal)
+                    || gameText.StartsWith("Starting music menu", StringComparison.Ordinal))
+                    reachedMenu = true;
+            }
 
             var isFatal = level.Equals("Fatal", StringComparison.OrdinalIgnoreCase);
             var isError = level.Equals("Error", StringComparison.OrdinalIgnoreCase);
@@ -97,7 +120,7 @@ public static partial class BepInExLog
             }
         }
 
-        return new LaunchLog(path, modified, version, game, plugins, problems, finished, fatal);
+        return new LaunchLog(path, modified, version, game, plugins, problems, finished, fatal, reachedMenu, started);
     }
 
     /// <summary>Lower-cased letters and digits only, so "Epic Loot" and "EpicLoot" compare equal.</summary>
@@ -119,7 +142,10 @@ public static partial class BepInExLog
                    var logged = Normalize(p.Name);
                    return logged.Length >= 4 && wanted.Length >= 4
                           && (logged.Contains(wanted, StringComparison.Ordinal) || wanted.Contains(logged, StringComparison.Ordinal));
-               });
+               })
+               // The GUID is often closer to the package name than the display name is ("randyknapp.mods.epicloot").
+               ?? log.Plugins.FirstOrDefault(p => wanted.Length >= 4 && p.Guid is not null
+                                                  && Normalize(p.Guid).Contains(wanted, StringComparison.Ordinal));
     }
 
     public static string FormatTime(DateTimeOffset time) =>

@@ -14,7 +14,8 @@ public sealed record ModLoadStatus(string FullName, string Name, CheckState Stat
 public sealed record SetupReport(
     IReadOnlyList<CheckResult> Checks,
     IReadOnlyList<ModLoadStatus> Mods,
-    LaunchLog? Log)
+    LaunchLog? Log,
+    IReadOnlyList<LaunchRecord>? History = null)
 {
     /// <summary>Checks that need attention (failed or warned), not merely unknown.</summary>
     public int IssueCount => Checks.Count(c => c.State is CheckState.Fail or CheckState.Warning);
@@ -31,7 +32,10 @@ public sealed record SetupInputs(
     string? ActiveOverlay,
     LaunchOptionsLookup LaunchOptions,
     LaunchLog? Log,
-    LaunchMode Mode = LaunchMode.Proton);
+    LaunchMode Mode = LaunchMode.Proton,
+    IReadOnlyList<LaunchRecord>? History = null,
+    bool GameRunning = false,
+    DateTimeOffset? Now = null);
 
 /// <summary>
 /// Works out, in the order things must happen, whether BepInEx and the selected profile's mods are really
@@ -69,8 +73,13 @@ public static partial class SetupChecker
         var ready = game.State == CheckState.Pass && loader.State == CheckState.Pass
                                                   && active.State == CheckState.Pass && launch.State == CheckState.Pass;
 
-        var checks = new List<CheckResult> { game, loader, active, launch, CheckStarted(input, ready) };
-        return new SetupReport(checks, ModStatuses(input), input.Log);
+        var outcome = input.Log is null
+            ? (LaunchOutcome?)null
+            : LaunchHistory.Classify(input.Log, input.GameRunning, input.Now ?? DateTimeOffset.UtcNow);
+        var suspects = outcome == LaunchOutcome.Stalled ? SuspectsFor(input) : [];
+
+        var checks = new List<CheckResult> { game, loader, active, launch, CheckStarted(input, ready, outcome, suspects) };
+        return new SetupReport(checks, ModStatuses(input, outcome, suspects), input.Log, input.History);
     }
 
     private static CheckResult CheckGame(SetupInputs i) =>
@@ -174,9 +183,16 @@ public static partial class SetupChecker
             : new(title, CheckState.Warning, $"\"{options}\" is missing %command%, so Steam won't start the game with it.", how, wanted);
     }
 
-    private static CheckResult CheckStarted(SetupInputs i, bool ready)
+    private static IReadOnlyList<string> SuspectsFor(SetupInputs i)
     {
-        const string title = "BepInEx started on the last launch";
+        if (i.Log is null) return [];
+        var record = LaunchHistory.ToRecord(i.Profile?.Name ?? "", i.Log, LaunchOutcome.Stalled);
+        return LaunchHistory.Suspects(i.History ?? [], record);
+    }
+
+    private static CheckResult CheckStarted(SetupInputs i, bool ready, LaunchOutcome? outcome, IReadOnlyList<string> suspects)
+    {
+        const string title = "Game started and reached the main menu";
         var log = i.Log;
 
         if (log is null)
@@ -198,11 +214,37 @@ public static partial class SetupChecker
             return new(title, CheckState.Warning,
                 $"BepInEx {log.BepInExVersion} started on {when} but didn't finish loading. The game may have been closed early or crashed.");
 
-        return new(title, CheckState.Pass,
-            $"BepInEx {log.BepInExVersion} loaded {log.Plugins.Count} plugin{(log.Plugins.Count == 1 ? "" : "s")} on {when}.");
+        var plugins = $"{log.Plugins.Count} plugin{(log.Plugins.Count == 1 ? "" : "s")}";
+
+        switch (outcome)
+        {
+            case LaunchOutcome.Running:
+                return new(title, CheckState.Unknown,
+                    $"Valheim is running. BepInEx {log.BepInExVersion} loaded {plugins} so far; this updates once the game reaches the main menu.");
+
+            case LaunchOutcome.Stalled:
+                var detail = $"BepInEx {log.BepInExVersion} loaded {plugins} on {when}, but the game never reached the main menu. " +
+                             (i.GameRunning ? "It looks stuck while loading." : "It hung or was closed while loading.");
+
+                if (suspects.Count > 0)
+                    detail += $" Not seen in any launch that worked: {string.Join(", ", suspects)}.";
+                else if (log.Plugins.Count > 0 && (i.History ?? []).All(r => r.Outcome != LaunchOutcome.ReachedMenu))
+                    detail += " No launch has reached the menu yet, so there is nothing to compare against.";
+
+                var fix = suspects.Count > 0
+                    ? $"Disable {string.Join(" and ", suspects)} in the Installed tab, then launch again. If it reaches the menu, that mod is the cause."
+                    : log.Plugins.Count > 0
+                        ? "Disable your mods (all, then one at a time) in the Installed tab and launch again to find the one that stalls it."
+                        : "Check the problems below, then launch again.";
+                return new(title, CheckState.Warning, detail, fix);
+
+            default:
+                return new(title, CheckState.Pass,
+                    $"BepInEx {log.BepInExVersion} loaded {plugins} and the game reached the main menu on {when}.");
+        }
     }
 
-    private static List<ModLoadStatus> ModStatuses(SetupInputs i)
+    private static List<ModLoadStatus> ModStatuses(SetupInputs i, LaunchOutcome? outcome, IReadOnlyList<string> suspects)
     {
         var result = new List<ModLoadStatus>();
         if (i.Profile is null) return result;
@@ -224,6 +266,15 @@ public static partial class SetupChecker
             }
 
             var plugin = BepInExLog.MatchPackage(i.Log, name);
+
+            if (plugin is not null && outcome == LaunchOutcome.Stalled
+                && suspects.Any(x => BepInExLog.Normalize(x) == BepInExLog.Normalize(plugin.Name)))
+            {
+                result.Add(new(mod.FullName, name, CheckState.Warning,
+                    $"Loaded as \"{plugin.Name}\" {plugin.Version}, but the game then never reached the main menu, and this mod hasn't been in a launch that did."));
+                continue;
+            }
+
             result.Add(plugin is not null
                 ? new(mod.FullName, name, CheckState.Pass, $"Loaded as \"{plugin.Name}\" {plugin.Version}.")
                 : new(mod.FullName, name, CheckState.Unknown,

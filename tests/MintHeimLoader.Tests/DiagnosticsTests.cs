@@ -247,6 +247,7 @@ public class SetupCheckerTests
         [Message:   BepInEx] BepInEx 5.4.2300.0 - valheim (24/11/2026 18:02:11)
         [Info   :   BepInEx] Loading [Epic Loot 0.15.6]
         [Message:   BepInEx] Chainloader startup complete
+        [Info   : Unity Log] 11/24/2026 18:02:15: Loading: Done, Total time: 4.2
         """, "/x/LogOutput.log", DateTimeOffset.UtcNow);
 
     [Fact]
@@ -594,5 +595,212 @@ public class NativeLinuxTests
         var steam = Steam(dir, "\"broken\" {");
 
         Assert.Equal(LaunchMode.Native, LaunchModeDetector.Detect(GameWithNativeBuild(dir), "892970", [steam]));
+    }
+}
+
+public class LaunchHistoryTests
+{
+    private const string Header = """
+        [Message:   BepInEx] BepInEx 5.4.2300.0 - valheim (24/11/2026 18:02:11)
+        [Info   :   BepInEx] Loading [PlantEverything 1.21.4] (advize.PlantEverything)
+        [Message:   BepInEx] Chainloader startup complete (1 loaded, 0 skipped, 0 failed)
+        [Info   : Unity Log] 11/24/2026 18:33:11: Fast load counter set to 1
+        """;
+
+    private static readonly DateTimeOffset Now = new(2026, 11, 24, 19, 0, 0, TimeSpan.Zero);
+
+    private static LaunchLog Stalled(DateTimeOffset? modified = null) =>
+        BepInExLog.Parse(Header, "/x/LogOutput.log", modified ?? Now.AddMinutes(-10));
+
+    private static LaunchLog Worked(string plugin = "Epic Loot") => BepInExLog.Parse($"""
+        [Message:   BepInEx] BepInEx 5.4.2300.0 - valheim (24/11/2026 18:02:11)
+        [Info   :   BepInEx] Loading [{plugin} 1.0.0]
+        [Message:   BepInEx] Chainloader startup complete
+        [Info   : Unity Log] 11/24/2026 18:28:50: Loading: Done, Total time: -5.16
+        """, "/x/LogOutput.log", Now.AddHours(-1));
+
+    [Fact]
+    public void ParserNoticesTheMenuAndTheLaunchTime()
+    {
+        var worked = Worked();
+        Assert.True(worked.ReachedMenu);
+        Assert.Equal(new DateTime(2026, 11, 24, 18, 28, 50), worked.Started!.Value.LocalDateTime);
+        Assert.False(Stalled().ReachedMenu);
+    }
+
+    [Fact]
+    public void MusicMenuAlsoCountsAsTheMenu()
+    {
+        var log = BepInExLog.Parse("[Info   : Unity Log] 11/24/2026 18:29:01: Starting music menu\n");
+        Assert.True(log.ReachedMenu);
+    }
+
+    [Fact]
+    public void ClassifiesEachKindOfLaunch()
+    {
+        Assert.Equal(LaunchOutcome.ReachedMenu, LaunchHistory.Classify(Worked(), false, Now));
+        Assert.Equal(LaunchOutcome.Stalled, LaunchHistory.Classify(Stalled(), false, Now));
+        Assert.Equal(LaunchOutcome.Failed, LaunchHistory.Classify(BepInExLog.Parse("[Fatal  :   BepInEx] boom"), false, Now));
+        Assert.Equal(LaunchOutcome.Failed, LaunchHistory.Classify(BepInExLog.Parse("[Message:   BepInEx] BepInEx 5.4 - valheim (x)"), false, Now));
+    }
+
+    [Fact]
+    public void ARunningGameIsStillLoadingUntilItsLogGoesQuiet()
+    {
+        Assert.Equal(LaunchOutcome.Running, LaunchHistory.Classify(Stalled(Now.AddSeconds(-10)), true, Now));
+        Assert.Equal(LaunchOutcome.Stalled, LaunchHistory.Classify(Stalled(Now.AddMinutes(-2)), true, Now));
+    }
+
+    [Fact]
+    public void SuspectsAreModsNeverSeenInAWorkingLaunch()
+    {
+        var working = LaunchHistory.ToRecord("Default", Worked("Epic Loot"), LaunchOutcome.ReachedMenu);
+        var bad = LaunchHistory.ToRecord("Modded", Stalled(), LaunchOutcome.Stalled);
+
+        Assert.Equal(["PlantEverything"], LaunchHistory.Suspects([working], bad));
+    }
+
+    [Fact]
+    public void SuspectsMatchNamesLooselyAndNeedABaseline()
+    {
+        var working = LaunchHistory.ToRecord("Default", Worked("PlantEverything"), LaunchOutcome.ReachedMenu);
+        var bad = LaunchHistory.ToRecord("Modded", Stalled(), LaunchOutcome.Stalled);
+
+        Assert.Empty(LaunchHistory.Suspects([working], bad));
+        Assert.Empty(LaunchHistory.Suspects([], bad)); // nothing has ever worked: no basis to blame anyone
+    }
+
+    [Fact]
+    public void StoreKeepsOneEntryPerLaunchAndUpdatesItsOutcome()
+    {
+        using var dir = new TempDir();
+        var store = new LaunchHistoryStore(System.IO.Path.Combine(dir.Path, "history.json"));
+        var started = Now.AddHours(-1);
+
+        store.Add([new("Main", started, "5.4", ["A"], LaunchOutcome.Stalled, 0)]);
+        store.Add([new("Main", started, "5.4", ["A"], LaunchOutcome.Stalled, 0)]);
+        Assert.Single(store.Load());
+
+        store.Add([new("Main", started, "5.4", ["A"], LaunchOutcome.ReachedMenu, 0)]);
+        var all = store.Load();
+        Assert.Single(all);
+        Assert.Equal(LaunchOutcome.ReachedMenu, all[0].Outcome);
+    }
+
+    [Fact]
+    public void StoreSkipsRunningLaunchesAndSurvivesADamagedFile()
+    {
+        using var dir = new TempDir();
+        var path = System.IO.Path.Combine(dir.Path, "history.json");
+        var store = new LaunchHistoryStore(path);
+
+        store.Add([new("Main", Now, null, [], LaunchOutcome.Running, 0)]);
+        Assert.Empty(store.Load());
+
+        File.WriteAllText(path, "{ not json");
+        Assert.Empty(store.Load());
+        Assert.Single(store.Add([new("Main", Now, null, [], LaunchOutcome.Stalled, 0)]));
+    }
+
+    [Fact]
+    public void StoreKeepsNewestFirstAndCapsItsSize()
+    {
+        using var dir = new TempDir();
+        var store = new LaunchHistoryStore(System.IO.Path.Combine(dir.Path, "history.json"));
+
+        var all = store.Add(Enumerable.Range(0, 60).Select(i =>
+            new LaunchRecord("Main", Now.AddMinutes(i), null, [], LaunchOutcome.ReachedMenu, 0)));
+
+        Assert.Equal(40, all.Count);
+        Assert.Equal(Now.AddMinutes(59), all[0].Started);
+    }
+
+    [Fact]
+    public void CheckerExplainsAStallAndNamesTheSuspect()
+    {
+        using var dir = new TempDir();
+        var store = new ProfileStore(System.IO.Path.Combine(dir.Path, "data"));
+        var installer = new ModInstaller(store);
+        var profile = store.Create("Modded");
+        installer.Install(profile, ModInstaller.LoaderPackage, "5.4.2300",
+            dir.Zip("l.zip", ("manifest.json", "{}"), ("BepInExPack_Valheim/winhttp.dll", "x"),
+                ("BepInExPack_Valheim/doorstop_config.ini", "x"),
+                ("BepInExPack_Valheim/BepInEx/core/BepInEx.Preloader.dll", "x")), true);
+        installer.Install(profile, "Advize-PlantEverything", "1.21.4", dir.Zip("p.zip", ("PlantEverything.dll", "x")), false);
+        var working = LaunchHistory.ToRecord("Default", Worked("Epic Loot"), LaunchOutcome.ReachedMenu);
+
+        var report = SetupChecker.Evaluate(new SetupInputs(
+            dir.Path, profile, store.OverlayPath("Modded"), null,
+            new LaunchOptionsLookup(true, SetupChecker.RecommendedLaunchOption), Stalled(),
+            LaunchMode.Proton, [working], GameRunning: false, Now));
+
+        var started = report.Checks[4];
+        Assert.Equal(CheckState.Warning, started.State);
+        Assert.Contains("never reached the main menu", started.Detail);
+        Assert.Contains("PlantEverything", started.Detail);
+        Assert.Contains("Disable PlantEverything", started.Fix);
+
+        var mod = Assert.Single(report.Mods);
+        Assert.Equal(CheckState.Warning, mod.State);
+        Assert.Contains("never reached the main menu", mod.Detail);
+    }
+
+    [Fact]
+    public void CheckerSaysItIsStillLoadingWhileTheGameRuns()
+    {
+        var report = SetupChecker.Evaluate(new SetupInputs(
+            "/g", null, null, null, new LaunchOptionsLookup(true, SetupChecker.RecommendedLaunchOption),
+            Stalled(Now.AddSeconds(-5)), LaunchMode.Proton, [], GameRunning: true, Now));
+
+        Assert.Equal(CheckState.Unknown, report.Checks[4].State);
+        Assert.Contains("is running", report.Checks[4].Detail);
+    }
+
+    [Theory]
+    [InlineData("/media/x/Valheim/valheim.x86_64", true)]
+    [InlineData("Z:\\steam\\Valheim\\valheim.exe", true)]
+    [InlineData("/bin/bash\0-c\0echo valheim.x86_64 is mentioned", false)]
+    [InlineData("./start_game_bepinex.sh\0reaper\0--\0/g/Valheim/valheim.x86_64", true)]
+    [InlineData("/usr/bin/vim\0notes-valheim.exe.txt", false)]
+    public void RecognisesTheGameProcessByFileName(string cmdline, bool expected) =>
+        Assert.Equal(expected, MintHeimLoader.Core.Game.GameLocator.RunsValheim(cmdline));
+}
+
+public class RealLogFormatTests
+{
+    // Copied from a real BepInEx 5.4.23 log: plugin lines carry the plugin GUID after the bracket.
+    private const string Real = """
+        [Message:   BepInEx] BepInEx 5.4.23.6 - valheim (11/24/2026 17:08:56)
+        [Info   :   BepInEx] 3 plugins to load
+        [Info   :   BepInEx] Loading [Jotunn 2.30.2] (com.jotunn.jotunn)
+        [Info   :   BepInEx] Loading [Newtonsoft.Json Detector 1.0.0] (com.ValheimModding.NewtonsoftJsonDetector)
+        [Info   :   BepInEx] Loading [Epic Loot 0.15.6] (randyknapp.mods.epicloot)
+        [Message:   BepInEx] Chainloader startup complete (3 loaded, 0 skipped, 0 failed)
+        """;
+
+    [Fact]
+    public void ParsesPluginLinesWithTheirGuid()
+    {
+        var log = BepInExLog.Parse(Real);
+
+        Assert.Equal(["Jotunn", "Newtonsoft.Json Detector", "Epic Loot"], log.Plugins.Select(p => p.Name));
+        Assert.Equal("0.15.6", log.Plugins[2].Version);
+        Assert.Equal("randyknapp.mods.epicloot", log.Plugins[2].Guid);
+        Assert.True(log.ChainloaderFinished);
+    }
+
+    [Fact]
+    public void StillParsesPluginLinesWithoutAGuid() =>
+        Assert.Equal("Epic Loot", Assert.Single(BepInExLog.Parse("[Info   :   BepInEx] Loading [Epic Loot 0.15.6]").Plugins).Name);
+
+    [Fact]
+    public void MatchesAPackageByGuidWhenTheDisplayNamesDiffer()
+    {
+        var log = BepInExLog.Parse(Real);
+
+        // Package "JsonDotNET" has no similar display name, but "Newtonsoft.Json" is not it either: no false match.
+        Assert.Null(BepInExLog.MatchPackage(log, "JsonDotNET"));
+        Assert.Equal("Epic Loot", BepInExLog.MatchPackage(log, "EpicLoot")?.Name);
+        Assert.Equal("Jotunn", BepInExLog.MatchPackage(log, "Jotunn")?.Name);
     }
 }

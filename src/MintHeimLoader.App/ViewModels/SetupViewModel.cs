@@ -77,22 +77,27 @@ public partial class SetupViewModel : ViewModelBase
     public ObservableCollection<ModLoadRowViewModel> Mods { get; } = [];
     public ObservableCollection<string> Plugins { get; } = [];
     public ObservableCollection<string> Problems { get; } = [];
+    public ObservableCollection<CheckRowViewModel> History { get; } = [];
 
     [ObservableProperty] private string _summary = "Checking…";
     [ObservableProperty] private string _logSummary = "";
     [ObservableProperty] private string? _logFolder;
     [ObservableProperty] private bool _hasLog;
+    [ObservableProperty] private string? _gameLogFolder;
     [ObservableProperty] private int _issueCount;
 
     public bool HasProblems => Problems.Count > 0;
     public bool HasPlugins => Plugins.Count > 0;
     public bool HasMods => Mods.Count > 0;
+    public bool HasHistory => History.Count > 0;
+    public bool HasGameLog => GameLogFolder is not null;
     public bool NoLog => !HasLog;
 
     public string TabHeader => IssueCount > 0 ? $"Setup ({IssueCount})" : "Setup";
 
     partial void OnIssueCountChanged(int value) => OnPropertyChanged(nameof(TabHeader));
     partial void OnHasLogChanged(bool value) => OnPropertyChanged(nameof(NoLog));
+    partial void OnGameLogFolderChanged(string? value) => OnPropertyChanged(nameof(HasGameLog));
 
     public void Apply(SetupReport report)
     {
@@ -100,6 +105,7 @@ public partial class SetupViewModel : ViewModelBase
         Mods.Clear();
         Plugins.Clear();
         Problems.Clear();
+        History.Clear();
 
         for (var i = 0; i < report.Checks.Count; i++)
         {
@@ -122,6 +128,8 @@ public partial class SetupViewModel : ViewModelBase
             foreach (var p in log.Problems) Problems.Add(p);
         }
 
+        foreach (var launch in (report.History ?? []).Take(10)) History.Add(HistoryRow(launch));
+
         IssueCount = report.IssueCount;
         Summary = report.IssueCount > 0
             ? $"{report.IssueCount} thing{(report.IssueCount == 1 ? "" : "s")} to fix before mods will load."
@@ -130,7 +138,27 @@ public partial class SetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasProblems));
         OnPropertyChanged(nameof(HasPlugins));
         OnPropertyChanged(nameof(HasMods));
+        OnPropertyChanged(nameof(HasHistory));
         OnPropertyChanged(nameof(TabHeader));
+    }
+
+    private static CheckRowViewModel HistoryRow(LaunchRecord launch)
+    {
+        var (state, outcome) = launch.Outcome switch
+        {
+            LaunchOutcome.ReachedMenu => (CheckState.Pass, "Reached the main menu"),
+            LaunchOutcome.Stalled => (CheckState.Warning, "Never reached the main menu"),
+            LaunchOutcome.Failed => (CheckState.Fail, "BepInEx failed to start"),
+            _ => (CheckState.Unknown, "Still loading"),
+        };
+
+        var shown = launch.Plugins.Take(8).ToList();
+        var mods = launch.Plugins.Count == 0
+            ? "no mods"
+            : string.Join(", ", shown) + (launch.Plugins.Count > shown.Count ? $" +{launch.Plugins.Count - shown.Count} more" : "");
+
+        return new CheckRowViewModel(
+            $"{BepInExLog.FormatTime(launch.Started)}  ·  {launch.Profile}", state, $"{outcome}  ·  {mods}");
     }
 
     [RelayCommand] private void Recheck() => _recheck();
@@ -139,5 +167,11 @@ public partial class SetupViewModel : ViewModelBase
     private void OpenLogFolder()
     {
         if (LogFolder is not null) LinkOpener.OpenPath(LogFolder);
+    }
+
+    [RelayCommand]
+    private void OpenGameLogFolder()
+    {
+        if (GameLogFolder is not null) LinkOpener.OpenPath(GameLogFolder);
     }
 }

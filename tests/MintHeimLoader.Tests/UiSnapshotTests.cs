@@ -185,7 +185,7 @@ public class UiSnapshotTests
                 new("BepInEx is in this profile", CheckState.Pass, "BepInEx 5.4.2200 is installed in 'Default'."),
                 new("This profile is active in Valheim's folder", CheckState.Pass, "The profile is linked into Valheim's folder."),
                 new("Steam launch option is set", CheckState.Pass, SetupChecker.RecommendedLaunchOption),
-                new("BepInEx started on the last launch", CheckState.Pass, "BepInEx 5.4.2200 loaded 2 plugins."),
+                new("Game started and reached the main menu", CheckState.Pass, "BepInEx 5.4.2200 loaded 2 plugins."),
             ],
             [new("RandyKnapp-EpicLoot", "EpicLoot", CheckState.Pass, "Loaded as \"Epic Loot\" 0.15.6.")],
             log);
@@ -211,6 +211,41 @@ public class UiSnapshotTests
             Assert.True(vm.Setup.IssueCount >= 2);
             Assert.Equal($"Setup ({vm.Setup.IssueCount})", vm.SetupTabHeader);
             Capture(window, System.IO.Path.Combine(output, "7-setup-failing.png"));
+
+            // A launch that loaded BepInEx but hung before the menu, with the history that points at the culprit.
+            var when = DateTimeOffset.Now.AddMinutes(-20);
+            var stalledLog = BepInExLog.Parse(
+                "[Message:   BepInEx] BepInEx 5.4.23.6 - valheim (1/1/2026)\n" +
+                "[Info   :   BepInEx] Loading [PlantEverything 1.21.4] (advize.PlantEverything)\n" +
+                "[Message:   BepInEx] Chainloader startup complete (1 loaded, 0 skipped, 0 failed)\n" +
+                "[Info   : Unity Log] 11/24/2026 18:33:11: Fast load counter set to 1\n",
+                "/p/LogOutput.log", when);
+            List<LaunchRecord> history =
+            [
+                new("Modded", when, "5.4.23.6", ["PlantEverything"], LaunchOutcome.Stalled, 0),
+                new("Default", when.AddMinutes(-5), "5.4.23.6", ["Jotunn", "Newtonsoft.Json Detector", "Epic Loot"], LaunchOutcome.ReachedMenu, 0),
+            ];
+            var stalled = SetupChecker.Evaluate(new SetupInputs(
+                dir.Path, new ProfileManifest { Name = "Modded", Mods = [new() { FullName = "denikson-BepInExPack_Valheim", Version = "5.4.2360" }, new() { FullName = "Advize-PlantEverything", Version = "1.21.4" }] },
+                dir.Path, null, new LaunchOptionsLookup(true, SetupChecker.NativeLaunchOption), stalledLog,
+                LaunchMode.Native, history, GameRunning: false));
+            vm.Setup.Apply(new SetupReport(
+                [
+                    new("Valheim is installed", CheckState.Pass, "/games/Valheim"),
+                    new("BepInEx is in this profile", CheckState.Pass, "BepInEx 5.4.2360 is installed in 'Modded'."),
+                    new("This profile is active in Valheim's folder", CheckState.Pass, "The profile is linked into Valheim's folder."),
+                    new("Steam launch option is set", CheckState.Pass, SetupChecker.NativeLaunchOption),
+                    stalled.Checks[4],
+                ],
+                [new("Advize-PlantEverything", "PlantEverything", CheckState.Warning,
+                    "Loaded as \"PlantEverything\" 1.21.4, but the game then never reached the main menu, and this mod hasn't been in a launch that did.")],
+                stalledLog, history));
+            vm.Setup.GameLogFolder = dir.Path;
+            window.Height = 1180;
+            await WaitFor(() => false, 300);
+            Assert.Equal(CheckState.Warning, stalled.Checks[4].State);
+            Assert.Contains("PlantEverything", stalled.Checks[4].Detail);
+            Capture(window, System.IO.Path.Combine(output, "9-setup-stalled.png"));
             return true;
         }, CancellationToken.None);
     }
