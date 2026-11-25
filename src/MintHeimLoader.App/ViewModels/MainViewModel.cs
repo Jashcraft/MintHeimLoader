@@ -30,7 +30,7 @@ public partial class MainViewModel : ViewModelBase
 
     public MainViewModel()
     {
-        Setup = new SetupViewModel(RefreshSetup);
+        Setup = new SetupViewModel(RefreshSetup, DisableMods);
         Setup.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SetupViewModel.TabHeader)) OnPropertyChanged(nameof(SetupTabHeader));
@@ -162,7 +162,12 @@ public partial class MainViewModel : ViewModelBase
                 var progress = new Progress<double>(p => Progress = p);
                 _catalog = await _client.LoadCatalogAsync(progress);
                 foreach (var category in CatalogSearch.Categories(_catalog)) Categories.Add(category);
-                Status = $"Catalog ready: {_catalog.Packages.Count:N0} Valheim packages.";
+                Status = $"Catalog ready: {_catalog.Packages.Count:N0} Valheim packages" + _client.LastSource switch
+                {
+                    CatalogSource.SavedCopy => " (offline: using your saved copy).",
+                    CatalogSource.Unchanged => " (up to date).",
+                    _ => " (updated).",
+                };
             });
 
             RefreshAll();
@@ -367,6 +372,27 @@ public partial class MainViewModel : ViewModelBase
             Installed.Add(new InstalledModViewModel(this, mod, updates.GetValueOrDefault(mod.FullName)));
 
         UpdateCount = updates.Count;
+    }
+
+    /// <summary>Switches off the mods the Setup tab suspects of stalling the game, so the next launch can confirm it.</summary>
+    private void DisableMods(IReadOnlyList<string> fullNames)
+    {
+        if (_profile is null) return;
+        if (GameLocator.IsRunning()) { Status = "Close Valheim first."; return; }
+
+        var names = new List<string>();
+        foreach (var fullName in fullNames)
+        {
+            if (_profile.Find(fullName) is not { Enabled: true } mod) continue;
+            _installer.SetEnabled(_profile, mod, false);
+            names.Add(fullName[(fullName.IndexOf('-') + 1)..]);
+        }
+
+        RefreshInstalled();
+        RefreshSetup();
+        Status = names.Count == 0
+            ? "Nothing to disable."
+            : $"Disabled {string.Join(", ", names)}. Launch Valheim to see if it reaches the main menu.";
     }
 
     internal void SetEnabled(InstalledModViewModel row, bool enabled)

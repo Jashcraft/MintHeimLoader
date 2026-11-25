@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -20,8 +21,14 @@ public partial class CheckRowViewModel
     private static readonly IBrush Warn = Brush.Parse("#F5B642");
     private static readonly IBrush Unknown = Brush.Parse("#8793AB");
 
-    public CheckRowViewModel(string title, CheckState state, string detail, string? fix = null, string? copyText = null)
+    private readonly Action? _action;
+
+    public CheckRowViewModel(
+        string title, CheckState state, string detail, string? fix = null, string? copyText = null,
+        string? actionLabel = null, Action? action = null)
     {
+        ActionLabel = actionLabel;
+        _action = action;
         Title = title;
         State = state;
         Detail = detail;
@@ -35,6 +42,10 @@ public partial class CheckRowViewModel
     public string? Fix { get; }
     public string? CopyText { get; }
 
+    /// <summary>A button that does something about this row, such as disabling a suspect mod.</summary>
+    public string? ActionLabel { get; }
+
+    public bool HasAction => _action is not null;
     public bool HasFix => !string.IsNullOrEmpty(Fix);
     public bool CanCopy => CopyText is not null;
 
@@ -54,6 +65,8 @@ public partial class CheckRowViewModel
         _ => Unknown,
     };
 
+    [RelayCommand] private void RunAction() => _action?.Invoke();
+
     [RelayCommand]
     private async System.Threading.Tasks.Task CopyAsync()
     {
@@ -70,8 +83,13 @@ public sealed class ModLoadRowViewModel(ModLoadStatus status) : CheckRowViewMode
 public partial class SetupViewModel : ViewModelBase
 {
     private readonly Action _recheck;
+    private readonly Action<IReadOnlyList<string>>? _disableMods;
 
-    public SetupViewModel(Action recheck) => _recheck = recheck;
+    public SetupViewModel(Action recheck, Action<IReadOnlyList<string>>? disableMods = null)
+    {
+        _recheck = recheck;
+        _disableMods = disableMods;
+    }
 
     public ObservableCollection<CheckRowViewModel> Checks { get; } = [];
     public ObservableCollection<ModLoadRowViewModel> Mods { get; } = [];
@@ -111,7 +129,11 @@ public partial class SetupViewModel : ViewModelBase
         {
             var c = report.Checks[i];
             // The launch option is the one thing the user has to do by hand, so only offer to copy it while it's wrong.
-            Checks.Add(new CheckRowViewModel(c.Title, c.State, c.Detail, c.Fix, c.State == CheckState.Pass ? null : c.Copy));
+            var mods = c.DisableMods;
+            var canDisable = _disableMods is not null && mods is { Count: > 0 };
+            Checks.Add(new CheckRowViewModel(c.Title, c.State, c.Detail, c.Fix, c.State == CheckState.Pass ? null : c.Copy,
+                canDisable ? DisableLabel(mods!) : null,
+                canDisable ? () => _disableMods!(mods!) : null));
         }
 
         foreach (var mod in report.Mods) Mods.Add(new ModLoadRowViewModel(mod));
@@ -141,6 +163,10 @@ public partial class SetupViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasHistory));
         OnPropertyChanged(nameof(TabHeader));
     }
+
+    private static string DisableLabel(IReadOnlyList<string> fullNames) => fullNames.Count == 1
+        ? $"Disable {fullNames[0][(fullNames[0].IndexOf('-') + 1)..]}"
+        : $"Disable {fullNames.Count} mods";
 
     private static CheckRowViewModel HistoryRow(LaunchRecord launch)
     {

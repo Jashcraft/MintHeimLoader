@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -9,6 +10,19 @@ namespace MintHeimLoader.Core.Thunderstore;
 /// Talks to the Thunderstore v1 package API. The Valheim list is roughly 185 MB of JSON,
 /// so it is streamed to a cache file and parsed incrementally rather than held as a string.
 /// </summary>
+/// <summary>Where the package list used for the last <see cref="ThunderstoreClient.LoadCatalogAsync"/> came from.</summary>
+public enum CatalogSource
+{
+    /// <summary>Thunderstore had a newer list, which was downloaded.</summary>
+    Downloaded,
+
+    /// <summary>Thunderstore confirmed the saved list is still current; nothing was downloaded.</summary>
+    Unchanged,
+
+    /// <summary>Thunderstore couldn't be reached, so the saved list was used as it is.</summary>
+    SavedCopy,
+}
+
 public sealed class ThunderstoreClient
 {
     public const string DefaultBaseUrl = "https://thunderstore.io";
@@ -27,6 +41,9 @@ public sealed class ThunderstoreClient
             _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("MintHeimLoader", "0.1"));
     }
 
+    /// <summary>Set by <see cref="LoadCatalogAsync"/>.</summary>
+    public CatalogSource LastSource { get; private set; }
+
     private string CachePath => Path.Combine(_cacheDirectory, $"{_community}-packages.json");
     private string StampPath => CachePath + ".last-modified";
 
@@ -37,16 +54,30 @@ public sealed class ThunderstoreClient
         IProgress<double>? progress = null, CancellationToken ct = default)
     {
         Directory.CreateDirectory(_cacheDirectory);
-        await RefreshCacheAsync(progress, ct).ConfigureAwait(false);
+
+        try
+        {
+            LastSource = await RefreshCacheAsync(progress, ct).ConfigureAwait(false);
+        }
+        // No network, a DNS failure, a timeout or a damaged download shouldn't lock you out of mods you've already browsed.
+        catch (Exception ex) when (File.Exists(CachePath) && !ct.IsCancellationRequested
+                                   && ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)
+        {
+            LastSource = CatalogSource.SavedCopy;
+        }
 
         await using var stream = File.OpenRead(CachePath);
         return await ParseCatalogAsync(stream, ct).ConfigureAwait(false);
     }
 
-    private async Task RefreshCacheAsync(IProgress<double>? progress, CancellationToken ct)
+    private async Task<CatalogSource> RefreshCacheAsync(IProgress<double>? progress, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/c/{_community}/api/v1/package/");
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        // The list is ~185 MB as plain JSON but ~15 MB gzipped. Decompressing here rather than via the handler
+        // keeps Content-Length meaningful, so progress is measured against the bytes actually downloaded.
+        request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("gzip"));
 
         if (File.Exists(CachePath) && File.Exists(StampPath)
             && DateTimeOffset.TryParse(await File.ReadAllTextAsync(StampPath, ct).ConfigureAwait(false), out var since))
@@ -55,29 +86,57 @@ public sealed class ThunderstoreClient
         using var response = await _http
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 
-        if (response.StatusCode == HttpStatusCode.NotModified) return;
+        if (response.StatusCode == HttpStatusCode.NotModified) return CatalogSource.Unchanged;
         response.EnsureSuccessStatusCode();
 
         // Write to a temp file first so a failed download never corrupts a good cache.
         var temp = CachePath + ".tmp";
         var total = response.Content.Headers.ContentLength;
-        await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+        var gzipped = response.Content.Headers.ContentEncoding.Contains("gzip", StringComparer.OrdinalIgnoreCase);
+        await using (var raw = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+        await using (var counted = new CountingReadStream(raw, done =>
+                     {
+                         if (total is > 0) progress?.Report(Math.Min(1.0, (double)done / total.Value));
+                     }))
+        await using (var source = gzipped ? new GZipStream(counted, CompressionMode.Decompress) : (Stream)counted)
         await using (var target = File.Create(temp))
         {
-            var buffer = new byte[81920];
-            long done = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            {
-                await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                done += read;
-                if (total is > 0) progress?.Report((double)done / total.Value);
-            }
+            await source.CopyToAsync(target, 81920, ct).ConfigureAwait(false);
         }
 
         File.Move(temp, CachePath, overwrite: true);
         if (response.Content.Headers.LastModified is { } modified)
             await File.WriteAllTextAsync(StampPath, modified.ToString("R"), ct).ConfigureAwait(false);
+
+        return CatalogSource.Downloaded;
+    }
+
+    /// <summary>Reports how many bytes have been read from the wrapped stream.</summary>
+    private sealed class CountingReadStream(Stream inner, Action<long> onRead) : Stream
+    {
+        private long _total;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _total; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+            Count(await inner.ReadAsync(buffer, ct).ConfigureAwait(false));
+
+        private int Count(int read)
+        {
+            _total += read;
+            onRead(_total);
+            return read;
+        }
     }
 
     public static async Task<Catalog> ParseCatalogAsync(Stream json, CancellationToken ct = default)

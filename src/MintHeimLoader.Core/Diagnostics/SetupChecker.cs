@@ -7,7 +7,10 @@ public enum CheckState { Pass, Fail, Warning, Unknown }
 
 /// <param name="Fix">What to do about it, or null when there is nothing to do.</param>
 /// <param name="Copy">Text worth putting on the clipboard to carry out the fix, if any.</param>
-public sealed record CheckResult(string Title, CheckState State, string Detail, string? Fix = null, string? Copy = null);
+/// <param name="DisableMods">Full names of mods the user can switch off to act on this check (suspects), if any.</param>
+public sealed record CheckResult(
+    string Title, CheckState State, string Detail, string? Fix = null, string? Copy = null,
+    IReadOnlyList<string>? DisableMods = null);
 
 public sealed record ModLoadStatus(string FullName, string Name, CheckState State, string Detail);
 
@@ -190,6 +193,23 @@ public static partial class SetupChecker
         return LaunchHistory.Suspects(i.History ?? [], record);
     }
 
+    /// <summary>The profile's enabled mods whose logged plugin is one of the suspects.</summary>
+    private static List<string> SuspectMods(SetupInputs i, IReadOnlyList<string> suspects)
+    {
+        var result = new List<string>();
+        if (i.Profile is null || i.Log is null) return result;
+
+        foreach (var mod in i.Profile.Mods.Where(m => m.Enabled
+                     && !m.FullName.Equals(ModInstaller.LoaderPackage, StringComparison.OrdinalIgnoreCase)))
+        {
+            var plugin = BepInExLog.MatchPackage(i.Log, mod.FullName[(mod.FullName.IndexOf('-') + 1)..]);
+            if (plugin is not null && suspects.Any(x => BepInExLog.Normalize(x) == BepInExLog.Normalize(plugin.Name)))
+                result.Add(mod.FullName);
+        }
+
+        return result;
+    }
+
     private static CheckResult CheckStarted(SetupInputs i, bool ready, LaunchOutcome? outcome, IReadOnlyList<string> suspects)
     {
         const string title = "Game started and reached the main menu";
@@ -231,12 +251,15 @@ public static partial class SetupChecker
                 else if (log.Plugins.Count > 0 && (i.History ?? []).All(r => r.Outcome != LaunchOutcome.ReachedMenu))
                     detail += " No launch has reached the menu yet, so there is nothing to compare against.";
 
+                var toDisable = SuspectMods(i, suspects);
                 var fix = suspects.Count > 0
-                    ? $"Disable {string.Join(" and ", suspects)} in the Installed tab, then launch again. If it reaches the menu, that mod is the cause."
+                    ? toDisable.Count > 0
+                        ? $"Disable {string.Join(" and ", suspects)}, then launch again. If it reaches the menu, that mod is the cause."
+                        : $"{string.Join(" and ", suspects)} is already disabled. Launch again to confirm that fixes it."
                     : log.Plugins.Count > 0
                         ? "Disable your mods (all, then one at a time) in the Installed tab and launch again to find the one that stalls it."
                         : "Check the problems below, then launch again.";
-                return new(title, CheckState.Warning, detail, fix);
+                return new(title, CheckState.Warning, detail, fix, null, toDisable);
 
             default:
                 return new(title, CheckState.Pass,

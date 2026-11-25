@@ -804,3 +804,51 @@ public class RealLogFormatTests
         Assert.Equal("Jotunn", BepInExLog.MatchPackage(log, "Jotunn")?.Name);
     }
 }
+
+public class DisableSuspectTests
+{
+    private const string StalledText = """
+        [Message:   BepInEx] BepInEx 5.4.23.6 - valheim (11/24/2026 17:08:56)
+        [Info   :   BepInEx] Loading [PlantEverything 1.21.4] (advize.PlantEverything)
+        [Message:   BepInEx] Chainloader startup complete (1 loaded, 0 skipped, 0 failed)
+        [Info   : Unity Log] 11/24/2026 18:33:11: Fast load counter set to 1
+        """;
+
+    private static readonly DateTimeOffset Now = new(2026, 11, 25, 2, 0, 0, TimeSpan.Zero);
+
+    private static SetupReport Run(bool pantEnabled)
+    {
+        var profile = new ProfileManifest
+        {
+            Name = "Modded",
+            Mods =
+            [
+                new() { FullName = ModInstaller.LoaderPackage, Version = "5.4.2360" },
+                new() { FullName = "Advize-PlantEverything", Version = "1.21.4", Enabled = pantEnabled },
+            ],
+        };
+        var worked = new LaunchRecord("Default", Now.AddHours(-1), "5.4", ["Epic Loot"], LaunchOutcome.ReachedMenu, 0);
+
+        return SetupChecker.Evaluate(new SetupInputs(
+            "/g", profile, "/nowhere", null, new LaunchOptionsLookup(true, SetupChecker.RecommendedLaunchOption),
+            BepInExLog.Parse(StalledText, "/x/LogOutput.log", Now.AddMinutes(-30)), LaunchMode.Proton, [worked], false, Now));
+    }
+
+    [Fact]
+    public void OffersToDisableTheSuspectMod()
+    {
+        var check = Run(pantEnabled: true).Checks[4];
+
+        Assert.Equal(["Advize-PlantEverything"], check.DisableMods);
+        Assert.StartsWith("Disable PlantEverything", check.Fix);
+    }
+
+    [Fact]
+    public void OffersNothingOnceTheSuspectIsAlreadyDisabled()
+    {
+        var check = Run(pantEnabled: false).Checks[4];
+
+        Assert.Empty(check.DisableMods ?? []);
+        Assert.Contains("already disabled", check.Fix);
+    }
+}

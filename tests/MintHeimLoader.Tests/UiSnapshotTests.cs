@@ -244,6 +244,7 @@ public class UiSnapshotTests
             window.Height = 1180;
             await WaitFor(() => false, 300);
             Assert.Equal(CheckState.Warning, stalled.Checks[4].State);
+            Assert.Equal(["Advize-PlantEverything"], stalled.Checks[4].DisableMods);
             Assert.Contains("PlantEverything", stalled.Checks[4].Detail);
             Capture(window, System.IO.Path.Combine(output, "9-setup-stalled.png"));
             return true;
