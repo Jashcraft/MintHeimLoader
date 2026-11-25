@@ -16,9 +16,13 @@ public sealed record ModPackage(
     IReadOnlyList<string> Categories,
     IReadOnlyList<ModVersion> Versions,
     long TotalDownloads = 0,
-    DateTimeOffset DateUpdated = default)
+    DateTimeOffset DateUpdated = default,
+    string? WebsiteUrl = null)
 {
     public string FullName => $"{Owner}-{Name}";
+
+    /// <summary>The mod's page on Thunderstore (the "Valheim" community).</summary>
+    public string PageUrl => $"https://thunderstore.io/c/valheim/p/{Owner}/{Name}/";
 
     public ModVersion Latest => Versions.MaxBy(v => v.Version)!;
 

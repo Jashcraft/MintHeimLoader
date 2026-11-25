@@ -1,7 +1,8 @@
-using System;
-using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MintHeimLoader.App.Services;
 using MintHeimLoader.Core.Thunderstore;
 
 namespace MintHeimLoader.App.ViewModels;
@@ -15,41 +16,31 @@ public partial class BrowseModViewModel : ViewModelBase
         _owner = owner;
         Package = package;
         IsInstalled = isInstalled;
+        _ = LoadIconAsync();
     }
 
     public ModPackage Package { get; }
 
     public string Name => Package.Name.Replace('_', ' ');
     public string Owner => Package.Owner;
-    public string Version => Package.Latest.Version.ToString();
+    public string Initial => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
     public string Description => Package.Description;
-    public string Rating => $"★ {Package.RatingScore:N0}";
-    public string Downloads => $"{Compact(Package.TotalDownloads)} downloads";
-    public string Updated => Package.DateUpdated == default ? "" : $"updated {Package.DateUpdated:yyyy-MM-dd}";
-    public string Categories => string.Join(" · ", Package.Categories.Take(3));
-    public bool HasCategories => Package.Categories.Count > 0;
+    public string Meta => ModFormat.Meta(Package);
     public bool IsDeprecated => Package.IsDeprecated;
-
-    public string Size => Package.Latest.FileSize switch
-    {
-        < 1024 * 1024 => $"{Package.Latest.FileSize / 1024.0:0} KB",
-        var b => $"{b / 1024.0 / 1024.0:0.0} MB",
-    };
+    public string DeprecatedTag => Package.IsDeprecated ? "  deprecated" : "";
 
     public bool IsInstalled { get; }
     public bool CanInstall => !IsInstalled;
     public string ButtonText => IsInstalled ? "Installed" : "Install";
+
+    /// <summary>Null until the icon has downloaded; the row shows the mod's initial meanwhile.</summary>
+    [ObservableProperty] private Bitmap? _icon;
+
+    private async Task LoadIconAsync() => Icon = await ImageCache.LoadAsync(Package.IconUrl, 128);
 
     [RelayCommand(CanExecute = nameof(CanInstall))]
     private Task Install() => _owner.InstallAsync(Package);
 
     [RelayCommand]
     private void FilterByAuthor() => _owner.FilterByAuthor(Package.Owner);
-
-    private static string Compact(long n) => n switch
-    {
-        >= 1_000_000 => $"{n / 1_000_000.0:0.#}M",
-        >= 1_000 => $"{n / 1_000.0:0.#}k",
-        _ => n.ToString(),
-    };
 }

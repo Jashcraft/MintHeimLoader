@@ -110,10 +110,43 @@ public sealed class ThunderstoreClient
             packages.Add(new ModPackage(
                 dto.Owner, dto.Name, latest.Description ?? "", latest.Icon,
                 dto.RatingScore, dto.IsDeprecated, dto.Categories ?? [], versions,
-                dto.Versions.Sum(v => v.Downloads), updated));
+                dto.Versions.Sum(v => v.Downloads), updated,
+                string.IsNullOrWhiteSpace(latest.WebsiteUrl) ? null : latest.WebsiteUrl));
         }
 
         return new Catalog(packages);
+    }
+
+    private readonly Dictionary<string, string?> _readmes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The mod's README as Markdown, or null if it has none. Results are remembered for the session.
+    /// </summary>
+    public async Task<string?> GetReadmeAsync(
+        string owner, string name, PackageVersion version, CancellationToken ct = default)
+    {
+        var key = $"{owner}-{name}-{version}";
+        lock (_readmes)
+            if (_readmes.TryGetValue(key, out var cached)) return cached;
+
+        using var response = await _http
+            .GetAsync($"/api/experimental/package/{owner}/{name}/{version}/readme/", ct).ConfigureAwait(false);
+
+        string? markdown = null;
+        if (response.IsSuccessStatusCode)
+        {
+            await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(body, cancellationToken: ct).ConfigureAwait(false);
+            if (doc.RootElement.TryGetProperty("markdown", out var md) && md.ValueKind == JsonValueKind.String)
+                markdown = md.GetString();
+        }
+        else if (response.StatusCode != HttpStatusCode.NotFound)
+        {
+            response.EnsureSuccessStatusCode();
+        }
+
+        lock (_readmes) _readmes[key] = markdown;
+        return markdown;
     }
 
     /// <summary>Downloads a specific version's zip to <paramref name="destination"/>.</summary>
@@ -155,5 +188,6 @@ public sealed class ThunderstoreClient
         [JsonPropertyName("download_url")] public string? DownloadUrl { get; set; }
         [JsonPropertyName("file_size")] public long FileSize { get; set; }
         [JsonPropertyName("downloads")] public long Downloads { get; set; }
+        [JsonPropertyName("website_url")] public string? WebsiteUrl { get; set; }
     }
 }

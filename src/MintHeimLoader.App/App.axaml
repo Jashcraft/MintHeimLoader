@@ -112,6 +112,12 @@
             <Setter Property="CornerRadius" Value="12" />
             <Setter Property="Padding" Value="16,12" />
         </Style>
+        <Style Selector="ListBoxItem:pointerover Border.card">
+            <Setter Property="Background" Value="{StaticResource SurfaceHover}" />
+        </Style>
+        <Style Selector="ListBoxItem:selected Border.card">
+            <Setter Property="BorderBrush" Value="{StaticResource Mint}" />
+        </Style>
         <Style Selector="Border.pill">
             <Setter Property="CornerRadius" Value="999" />
             <Setter Property="Padding" Value="8,2" />

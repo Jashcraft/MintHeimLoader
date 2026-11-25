@@ -74,6 +74,35 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private string _browseMessage = LoadingMessage;
     [ObservableProperty] private bool _canShowMore;
 
+    // The side panel. Selecting a row opens it; it stays open (with fresh state) when the list is rebuilt,
+    // and only the close button dismisses it.
+    [ObservableProperty] private BrowseModViewModel? _selectedBrowseMod;
+    [ObservableProperty] private ModDetailViewModel? _detail;
+
+    public bool HasDetail => Detail is not null;
+    partial void OnDetailChanged(ModDetailViewModel? value) => OnPropertyChanged(nameof(HasDetail));
+
+    partial void OnSelectedBrowseModChanged(BrowseModViewModel? value)
+    {
+        if (value is null) return;
+
+        if (Detail?.Package.FullName == value.Package.FullName)
+        {
+            Detail.IsInstalled = value.IsInstalled;
+            return;
+        }
+
+        Detail = new ModDetailViewModel(
+            this, value.Package, value.IsInstalled, value.Icon,
+            p => _client.GetReadmeAsync(p.Owner, p.Name, p.Latest.Version));
+    }
+
+    internal void CloseDetail()
+    {
+        Detail = null;
+        SelectedBrowseMod = null;
+    }
+
     public bool HasBrowseMessage => BrowseMessage.Length > 0;
     public bool HasAuthorFilter => AuthorFilter is not null;
     public string AuthorFilterText => $"Author: {AuthorFilter}";
@@ -380,6 +409,12 @@ public partial class MainViewModel : ViewModelBase
 
         foreach (var package in results.Take(_browseLimit))
             Browse.Add(new BrowseModViewModel(this, package, installed.Contains(package.FullName)));
+
+        if (Detail is not null)
+        {
+            Detail.IsInstalled = installed.Contains(Detail.Package.FullName);
+            SelectedBrowseMod = Browse.FirstOrDefault(b => b.Package.FullName == Detail.Package.FullName);
+        }
 
         BrowseSummary = results.Count > Browse.Count
             ? $"{results.Count:N0} mods · showing the first {Browse.Count:N0}"
