@@ -124,31 +124,74 @@
 
                 <TabItem Header="Browse">
                     <DockPanel Margin="0,12,0,0">
-                        <TextBox DockPanel.Dock="Top" Margin="0,0,0,12" PlaceholderText="Search Thunderstore (name, author, description)…"
-                                 Text="{Binding SearchText}" />
-                        <ListBox ItemsSource="{Binding Browse}" SelectionMode="Single">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="vm:BrowseModViewModel">
-                                    <Border Classes="card">
-                                        <Grid ColumnDefinitions="*,Auto">
-                                            <StackPanel Spacing="3" Margin="0,0,16,0">
-                                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
-                                                    <TextBlock Text="{Binding Owner}" Classes="muted" VerticalAlignment="Bottom" />
+                        <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+                            <TextBox PlaceholderText="Search Thunderstore (name, author, description)…"
+                                     Text="{Binding SearchText}" />
+
+                            <WrapPanel>
+                                <ComboBox ItemsSource="{Binding SortLabels}" SelectedIndex="{Binding SelectedSortIndex}"
+                                          MinWidth="170" Margin="0,0,10,8" ToolTip.Tip="Sort order" />
+                                <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"
+                                          MinWidth="170" Margin="0,0,10,8" ToolTip.Tip="Category" />
+                                <ComboBox ItemsSource="{Binding InstalledLabels}" SelectedIndex="{Binding SelectedInstalledIndex}"
+                                          MinWidth="200" Margin="0,0,10,8" ToolTip.Tip="Installed status" />
+                                <CheckBox Content="Show deprecated" IsChecked="{Binding ShowDeprecated}"
+                                          Margin="0,0,10,8" VerticalAlignment="Top" />
+                                <Border Classes="pill" IsVisible="{Binding HasAuthorFilter}" Margin="0,0,10,8" Padding="12,4,4,4">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="{Binding AuthorFilterText}" Foreground="{StaticResource Mint}"
+                                                   VerticalAlignment="Center" />
+                                        <Button Classes="icon" Content="✕" Command="{Binding ClearAuthorFilterCommand}"
+                                                Padding="6,0" ToolTip.Tip="Show all authors" />
+                                    </StackPanel>
+                                </Border>
+                                <Button Classes="ghost" Content="Reset" Command="{Binding ResetFiltersCommand}"
+                                        Margin="0,0,10,8" VerticalAlignment="Top" />
+                            </WrapPanel>
+
+                            <TextBlock Text="{Binding BrowseSummary}" Classes="muted" FontSize="12" />
+                        </StackPanel>
+
+                        <Button DockPanel.Dock="Bottom" Classes="ghost" HorizontalAlignment="Center" Margin="0,8,0,0"
+                                Content="Show more" Command="{Binding ShowMoreCommand}" IsVisible="{Binding CanShowMore}" />
+
+                        <Grid>
+                            <ListBox ItemsSource="{Binding Browse}" SelectionMode="Single">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:BrowseModViewModel">
+                                        <Border Classes="card">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <StackPanel Spacing="4" Margin="0,0,16,0">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
+                                                        <Button Classes="link" Content="{Binding Owner}" Command="{Binding FilterByAuthorCommand}"
+                                                                VerticalAlignment="Bottom" ToolTip.Tip="Show only this author's mods" />
+                                                        <Border Classes="pill" IsVisible="{Binding IsDeprecated}">
+                                                            <TextBlock Text="deprecated" FontSize="11" Foreground="{StaticResource Warn}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap"
+                                                               MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                                    <WrapPanel>
+                                                        <TextBlock Classes="muted" FontSize="12">
+                                                            <Run Text="v" /><Run Text="{Binding Version}" /><Run Text="  ·  " /><Run Text="{Binding Size}" /><Run Text="  ·  " /><Run Text="{Binding Rating}" /><Run Text="  ·  " /><Run Text="{Binding Downloads}" /><Run Text="  ·  " /><Run Text="{Binding Updated}" />
+                                                        </TextBlock>
+                                                    </WrapPanel>
+                                                    <TextBlock Text="{Binding Categories}" IsVisible="{Binding HasCategories}"
+                                                               Foreground="{StaticResource Mint}" FontSize="11" Opacity="0.8" />
                                                 </StackPanel>
-                                                <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap"
-                                                           MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Classes="muted" FontSize="12">
-                                                    <Run Text="v" /><Run Text="{Binding Version}" /><Run Text="  ·  " /><Run Text="{Binding Size}" /><Run Text="  ·  " /><Run Text="{Binding Rating}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                            <Button Grid.Column="1" Classes="accent" VerticalAlignment="Center"
-                                                    Content="{Binding ButtonText}" Command="{Binding InstallCommand}" />
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                                <Button Grid.Column="1" Classes="accent" VerticalAlignment="Center"
+                                                        Content="{Binding ButtonText}" Command="{Binding InstallCommand}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <TextBlock Text="{Binding BrowseMessage}" IsVisible="{Binding HasBrowseMessage}"
+                                       Classes="muted" FontSize="15" TextWrapping="Wrap" TextAlignment="Center"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" />
+                        </Grid>
                     </DockPanel>
                 </TabItem>
             </TabControl>

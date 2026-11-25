@@ -106,9 +106,11 @@ public sealed class ThunderstoreClient
 
             var latest = dto.Versions.MaxBy(v =>
                 PackageVersion.TryParse(v.VersionNumber, out var n) ? n : default)!;
+            DateTimeOffset.TryParse(dto.DateUpdated, out var updated);
             packages.Add(new ModPackage(
                 dto.Owner, dto.Name, latest.Description ?? "", latest.Icon,
-                dto.RatingScore, dto.IsDeprecated, dto.Categories ?? [], versions));
+                dto.RatingScore, dto.IsDeprecated, dto.Categories ?? [], versions,
+                dto.Versions.Sum(v => v.Downloads), updated));
         }
 
         return new Catalog(packages);
@@ -140,6 +142,7 @@ public sealed class ThunderstoreClient
         [JsonPropertyName("rating_score")] public int RatingScore { get; set; }
         [JsonPropertyName("is_deprecated")] public bool IsDeprecated { get; set; }
         [JsonPropertyName("categories")] public List<string>? Categories { get; set; }
+        [JsonPropertyName("date_updated")] public string? DateUpdated { get; set; }
         [JsonPropertyName("versions")] public List<VersionDto>? Versions { get; set; }
     }
 
@@ -151,5 +154,6 @@ public sealed class ThunderstoreClient
         [JsonPropertyName("dependencies")] public List<string>? Dependencies { get; set; }
         [JsonPropertyName("download_url")] public string? DownloadUrl { get; set; }
         [JsonPropertyName("file_size")] public long FileSize { get; set; }
+        [JsonPropertyName("downloads")] public long Downloads { get; set; }
     }
 }

@@ -14,7 +14,9 @@ public sealed record ModPackage(
     int RatingScore,
     bool IsDeprecated,
     IReadOnlyList<string> Categories,
-    IReadOnlyList<ModVersion> Versions)
+    IReadOnlyList<ModVersion> Versions,
+    long TotalDownloads = 0,
+    DateTimeOffset DateUpdated = default)
 {
     public string FullName => $"{Owner}-{Name}";
 

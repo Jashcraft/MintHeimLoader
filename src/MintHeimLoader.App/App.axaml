@@ -87,6 +87,23 @@
             <Setter Property="Background" Value="{StaticResource SurfaceHover}" />
         </Style>
 
+        <!-- Author names etc. that act like links -->
+        <Style Selector="Button.link">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+        </Style>
+        <Style Selector="Button.link /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+        </Style>
+        <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource Mint}" />
+        </Style>
+
         <!-- Cards -->
         <Style Selector="Border.card">
             <Setter Property="Background" Value="{StaticResource Surface}" />
@@ -110,6 +127,7 @@
             <Setter Property="Background" Value="Transparent" />
         </Style>
         <Style Selector="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="0,0,0,8" />
             <Setter Property="CornerRadius" Value="12" />

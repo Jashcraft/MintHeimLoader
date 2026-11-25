@@ -10,6 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.2.0" />
     <PackageReference Include="coverlet.collector" Version="6.0.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
     <PackageReference Include="xunit" Version="2.5.3" />
@@ -22,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MintHeimLoader.Core\MintHeimLoader.Core.csproj" />
+    <ProjectReference Include="..\..\src\MintHeimLoader.App\MintHeimLoader.App.csproj" />
   </ItemGroup>
 
 </Project>

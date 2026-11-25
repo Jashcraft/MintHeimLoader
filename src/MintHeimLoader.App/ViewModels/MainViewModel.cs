@@ -18,7 +18,6 @@ namespace MintHeimLoader.App.ViewModels;
 public partial class MainViewModel : ViewModelBase
 {
     public const string SteamLaunchOption = "WINEDLLOVERRIDES=\"winhttp=n,b\" %command%";
-    private const int MaxBrowseResults = 80;
 
     private readonly ProfileStore _store = new(AppPaths.DataRoot);
     private readonly ModInstaller _installer;
@@ -55,6 +54,44 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private string _gameStatus;
     [ObservableProperty] private int _updateCount;
 
+    // Browse filters. The index properties line up with SortOrder / InstalledFilter.
+    private const string AllCategories = "All categories";
+    private const int PageSize = 50;
+    private const string LoadingMessage = "Loading the Thunderstore catalog… the first launch downloads about 185 MB.";
+    private int _browseLimit = PageSize;
+
+    public IReadOnlyList<string> SortLabels { get; } =
+        ["Best match", "Top rated", "Most downloaded", "Recently updated", "Name (A–Z)", "Largest download"];
+    public IReadOnlyList<string> InstalledLabels { get; } = ["All mods", "Not installed", "Installed in this profile"];
+    public ObservableCollection<string> Categories { get; } = [AllCategories];
+
+    [ObservableProperty] private int _selectedSortIndex;
+    [ObservableProperty] private int _selectedInstalledIndex;
+    [ObservableProperty] private string? _selectedCategory = AllCategories;
+    [ObservableProperty] private string? _authorFilter;
+    [ObservableProperty] private bool _showDeprecated;
+    [ObservableProperty] private string _browseSummary = "";
+    [ObservableProperty] private string _browseMessage = LoadingMessage;
+    [ObservableProperty] private bool _canShowMore;
+
+    public bool HasBrowseMessage => BrowseMessage.Length > 0;
+    public bool HasAuthorFilter => AuthorFilter is not null;
+    public string AuthorFilterText => $"Author: {AuthorFilter}";
+
+    partial void OnBrowseMessageChanged(string value) => OnPropertyChanged(nameof(HasBrowseMessage));
+
+    partial void OnAuthorFilterChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasAuthorFilter));
+        OnPropertyChanged(nameof(AuthorFilterText));
+        ResetBrowse();
+    }
+
+    partial void OnSelectedSortIndexChanged(int value) => ResetBrowse();
+    partial void OnSelectedInstalledIndexChanged(int value) => ResetBrowse();
+    partial void OnSelectedCategoryChanged(string? value) => ResetBrowse();
+    partial void OnShowDeprecatedChanged(bool value) => ResetBrowse();
+
     public bool CanUseGame => _activator is not null;
     public bool HasUpdates => UpdateCount > 0;
     public string UpdateAllText => $"Update all ({UpdateCount})";
@@ -66,7 +103,7 @@ public partial class MainViewModel : ViewModelBase
     }
 
     partial void OnSelectedProfileNameChanged(string? value) => LoadProfile(value);
-    partial void OnSearchTextChanged(string value) => RefreshBrowse();
+    partial void OnSearchTextChanged(string value) => ResetBrowse();
 
     // ---- startup -------------------------------------------------------------------------------
 
@@ -87,6 +124,7 @@ public partial class MainViewModel : ViewModelBase
                 IsProgressIndeterminate = false;
                 var progress = new Progress<double>(p => Progress = p);
                 _catalog = await _client.LoadCatalogAsync(progress);
+                foreach (var category in CatalogSearch.Categories(_catalog)) Categories.Add(category);
                 Status = $"Catalog ready: {_catalog.Packages.Count:N0} Valheim packages.";
             });
 
@@ -287,28 +325,67 @@ public partial class MainViewModel : ViewModelBase
 
     // ---- browsing and installing ---------------------------------------------------------------
 
+    /// <summary>A filter or search change: go back to the first page and rebuild the list.</summary>
+    private void ResetBrowse()
+    {
+        _browseLimit = PageSize;
+        RefreshBrowse();
+    }
+
+    [RelayCommand]
+    private void ShowMore()
+    {
+        _browseLimit += PageSize;
+        RefreshBrowse();
+    }
+
+    [RelayCommand]
+    private void ClearAuthorFilter() => AuthorFilter = null;
+
+    [RelayCommand]
+    private void ResetFilters()
+    {
+        SearchText = "";
+        AuthorFilter = null;
+        SelectedCategory = AllCategories;
+        SelectedInstalledIndex = 0;
+        SelectedSortIndex = 0;
+        ShowDeprecated = false;
+    }
+
+    internal void FilterByAuthor(string owner) => AuthorFilter = owner;
+
     private void RefreshBrowse()
     {
         Browse.Clear();
-        if (_catalog is null) return;
 
-        var installed = InstalledVersions();
-        var query = SearchText.Trim();
+        if (_catalog is null)
+        {
+            BrowseMessage = LoadingMessage;
+            BrowseSummary = "";
+            CanShowMore = false;
+            return;
+        }
 
-        IEnumerable<ModPackage> results = _catalog.Packages.Where(p => !p.IsDeprecated && p.FullName != ModInstaller.LoaderPackage);
+        var installed = InstalledVersions().Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var query = new CatalogQuery(
+            SearchText,
+            SelectedCategory is null or AllCategories ? null : SelectedCategory,
+            AuthorFilter,
+            (InstalledFilter)Math.Clamp(SelectedInstalledIndex, 0, InstalledLabels.Count - 1),
+            (SortOrder)Math.Clamp(SelectedSortIndex, 0, SortLabels.Count - 1),
+            ShowDeprecated);
 
-        if (query.Length > 0)
-            results = results
-                .Where(p => p.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                            || p.Owner.Contains(query, StringComparison.OrdinalIgnoreCase)
-                            || p.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(p => p.Name.StartsWith(query, StringComparison.OrdinalIgnoreCase))
-                .ThenByDescending(p => p.RatingScore);
-        else
-            results = results.OrderByDescending(p => p.RatingScore);
+        var results = CatalogSearch.Run(_catalog, query, installed);
 
-        foreach (var package in results.Take(MaxBrowseResults))
-            Browse.Add(new BrowseModViewModel(this, package, installed.ContainsKey(package.FullName)));
+        foreach (var package in results.Take(_browseLimit))
+            Browse.Add(new BrowseModViewModel(this, package, installed.Contains(package.FullName)));
+
+        BrowseSummary = results.Count > Browse.Count
+            ? $"{results.Count:N0} mods · showing the first {Browse.Count:N0}"
+            : $"{results.Count:N0} mod{(results.Count == 1 ? "" : "s")}";
+        BrowseMessage = results.Count == 0 ? "No mods match these filters. Try fewer words or reset the filters." : "";
+        CanShowMore = results.Count > Browse.Count;
     }
 
     internal Task InstallAsync(ModPackage package) => InstallCoreAsync(package, null);
