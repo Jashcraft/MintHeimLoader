@@ -84,11 +84,13 @@ public partial class SetupViewModel : ViewModelBase
 {
     private readonly Action _recheck;
     private readonly Action<IReadOnlyList<string>>? _disableMods;
+    private readonly Action? _captureHang;
 
-    public SetupViewModel(Action recheck, Action<IReadOnlyList<string>>? disableMods = null)
+    public SetupViewModel(Action recheck, Action<IReadOnlyList<string>>? disableMods = null, Action? captureHang = null)
     {
         _recheck = recheck;
         _disableMods = disableMods;
+        _captureHang = captureHang;
     }
 
     public ObservableCollection<CheckRowViewModel> Checks { get; } = [];
@@ -102,6 +104,10 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty] private string? _logFolder;
     [ObservableProperty] private bool _hasLog;
     [ObservableProperty] private string? _gameLogFolder;
+    [ObservableProperty] private bool _gameRunning;
+    [ObservableProperty] private bool _capturing;
+    [ObservableProperty] private string? _hangReportPath;
+    [ObservableProperty] private string _hangReportSummary = "";
     [ObservableProperty] private int _issueCount;
 
     public bool HasProblems => Problems.Count > 0;
@@ -109,6 +115,9 @@ public partial class SetupViewModel : ViewModelBase
     public bool HasMods => Mods.Count > 0;
     public bool HasHistory => History.Count > 0;
     public bool HasGameLog => GameLogFolder is not null;
+    public bool HasHangReport => HangReportPath is not null;
+    public bool CanCaptureHang => GameRunning && !Capturing;
+    public bool ShowHangSection => GameRunning || HasHangReport;
     public bool NoLog => !HasLog;
 
     public string TabHeader => IssueCount > 0 ? $"Setup ({IssueCount})" : "Setup";
@@ -116,6 +125,28 @@ public partial class SetupViewModel : ViewModelBase
     partial void OnIssueCountChanged(int value) => OnPropertyChanged(nameof(TabHeader));
     partial void OnHasLogChanged(bool value) => OnPropertyChanged(nameof(NoLog));
     partial void OnGameLogFolderChanged(string? value) => OnPropertyChanged(nameof(HasGameLog));
+
+    partial void OnGameRunningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanCaptureHang));
+        OnPropertyChanged(nameof(ShowHangSection));
+    }
+
+    partial void OnCapturingChanged(bool value) => OnPropertyChanged(nameof(CanCaptureHang));
+
+    partial void OnHangReportPathChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasHangReport));
+        OnPropertyChanged(nameof(ShowHangSection));
+    }
+
+    public void ShowHangReport(HangReportInfo? report)
+    {
+        HangReportPath = report?.Path;
+        HangReportSummary = report is null
+            ? ""
+            : $"Latest report, {BepInExLog.FormatTime(report.Taken)}. {report.Verdict}";
+    }
 
     public void Apply(SetupReport report)
     {
@@ -188,6 +219,14 @@ public partial class SetupViewModel : ViewModelBase
     }
 
     [RelayCommand] private void Recheck() => _recheck();
+
+    [RelayCommand] private void CaptureHang() => _captureHang?.Invoke();
+
+    [RelayCommand]
+    private void OpenHangReport()
+    {
+        if (HangReportPath is not null) LinkOpener.OpenPath(HangReportPath);
+    }
 
     [RelayCommand]
     private void OpenLogFolder()

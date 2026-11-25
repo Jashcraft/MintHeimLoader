@@ -360,6 +360,26 @@
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
 
+                                        <!-- Hang report -->
+                                        <Border Classes="card" IsVisible="{Binding ShowHangSection}">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <StackPanel Spacing="3">
+                                                    <TextBlock Text="Is Valheim frozen?" FontWeight="SemiBold" FontSize="15" />
+                                                    <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding GameRunning}"
+                                                               Text="If the game hangs while loading, this takes a two-second sample of what it's doing: spinning on a thread (a loop in a mod or the game) or idle (waiting on something). MintHeimLoader also does it by itself when it notices a stuck launch." />
+                                                    <SelectableTextBlock Text="{Binding HangReportSummary}" Classes="muted" TextWrapping="Wrap"
+                                                                         IsVisible="{Binding HasHangReport}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Top">
+                                                    <Button Classes="accent" Content="Capture hang report now"
+                                                            IsVisible="{Binding GameRunning}" IsEnabled="{Binding CanCaptureHang}"
+                                                            Command="{Binding CaptureHangCommand}" />
+                                                    <Button Classes="ghost" Content="Open latest report"
+                                                            IsVisible="{Binding HasHangReport}" Command="{Binding OpenHangReportCommand}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+
                                         <!-- Evidence from the last launch -->
                                         <TextBlock Text="LAST LAUNCH" Classes="section" Margin="0,8,0,0" />
                                         <Border Classes="card">

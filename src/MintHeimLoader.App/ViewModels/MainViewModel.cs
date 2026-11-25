@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MintHeimLoader.Core;
@@ -19,6 +20,8 @@ namespace MintHeimLoader.App.ViewModels;
 public partial class MainViewModel : ViewModelBase
 {
     private readonly ProfileStore _store = new(AppPaths.DataRoot);
+    private readonly string _hangReportDirectory = Path.Combine(AppPaths.DataRoot, "hang-reports");
+
     private readonly LaunchHistoryStore _history = new(Path.Combine(AppPaths.DataRoot, "launch-history.json"));
     private readonly ModInstaller _installer;
     private readonly ThunderstoreClient _client;
@@ -27,10 +30,14 @@ public partial class MainViewModel : ViewModelBase
 
     private Catalog? _catalog;
     private ProfileManifest? _profile;
+    private DispatcherTimer? _hangWatch;
+    private bool _capturingHang;
+    private bool _gameWasRunning;
+    private DateTimeOffset? _lastCapturedLaunch;
 
     public MainViewModel()
     {
-        Setup = new SetupViewModel(RefreshSetup, DisableMods);
+        Setup = new SetupViewModel(RefreshSetup, DisableMods, () => _ = CaptureHangAsync(automatic: false));
         Setup.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SetupViewModel.TabHeader)) OnPropertyChanged(nameof(SetupTabHeader));
@@ -171,6 +178,7 @@ public partial class MainViewModel : ViewModelBase
             });
 
             RefreshAll();
+            StartHangWatch();
         }
         catch (Exception ex)
         {
@@ -346,6 +354,9 @@ public partial class MainViewModel : ViewModelBase
                 LaunchModeDetector.Detect(_gameDirectory, GameLocator.SteamAppId, roots),
                 history, running, now)));
 
+            Setup.GameRunning = running;
+            Setup.ShowHangReport(HangReports.Latest(_hangReportDirectory));
+
             var playerLogs = GameLocator.PlayerLogDirectory(home);
             Setup.GameLogFolder = File.Exists(Path.Combine(playerLogs, "Player.log")) ? playerLogs : null;
         }
@@ -372,6 +383,85 @@ public partial class MainViewModel : ViewModelBase
             Installed.Add(new InstalledModViewModel(this, mod, updates.GetValueOrDefault(mod.FullName)));
 
         UpdateCount = updates.Count;
+    }
+
+    // ---- hang watching -------------------------------------------------------------------------
+
+    private void StartHangWatch()
+    {
+        if (_hangWatch is not null) return;
+
+        _hangWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _hangWatch.Tick += (_, _) => _ = WatchGameAsync();
+        _hangWatch.Start();
+    }
+
+    /// <summary>
+    /// While Valheim runs, keeps the Setup tab current (so "still loading" turns into "reached the main menu" by
+    /// itself), records the launch when the game exits, and takes a hang report if the game looks stuck.
+    /// </summary>
+    private async Task WatchGameAsync()
+    {
+        try
+        {
+            var running = GameLocator.FindGameProcess() is not null;
+            if (!running && !_gameWasRunning) return;
+
+            _gameWasRunning = running;
+            RefreshSetup();
+
+            if (running && ActiveLaunchLog() is { ReachedMenu: false } log
+                && DateTimeOffset.UtcNow - log.Modified >= LaunchHistory.StuckAfter
+                && _lastCapturedLaunch != (log.Started ?? log.Modified))
+                await CaptureHangAsync(automatic: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next tick tries again.
+        }
+    }
+
+    private LaunchLog? ActiveLaunchLog() => _activator?.ActiveOverlay is { } overlay
+        ? BepInExLog.Read(Path.Combine(overlay, "BepInEx", "LogOutput.log"))
+        : null;
+
+    private async Task CaptureHangAsync(bool automatic)
+    {
+        if (_capturingHang) return;
+        if (GameLocator.FindGameProcess() is not { } pid) { Status = "Valheim isn't running."; return; }
+
+        _capturingHang = true;
+        Setup.Capturing = true;
+        try
+        {
+            Status = "Sampling the game for a hang report…";
+            var (threads, elapsed) = await HangDiagnostics.SampleAsync(pid, TimeSpan.FromSeconds(2));
+
+            var log = ActiveLaunchLog();
+            var profile = _activator?.ActiveOverlay is { } overlay ? Directory.GetParent(overlay)?.Name ?? "?" : "(no profile)";
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+            var snapshot = new HangSnapshot(
+                DateTimeOffset.UtcNow, profile, pid, elapsed, threads, HangDiagnostics.Verdict(threads),
+                log?.Plugins.Select(p => $"{p.Name} {p.Version}").ToList() ?? [],
+                HangDiagnostics.Tail(Path.Combine(GameLocator.PlayerLogDirectory(home), "Player.log"), 25),
+                log is null ? [] : HangDiagnostics.Tail(log.Path, 15));
+
+            var path = HangReports.Save(_hangReportDirectory, snapshot);
+            if (log is not null) _lastCapturedLaunch = log.Started ?? log.Modified;
+
+            Status = (automatic ? "Valheim looks stuck while loading. " : "") + "Saved a hang report. " + snapshot.Verdict;
+            RefreshSetup();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = "Couldn't save the hang report: " + ex.Message;
+        }
+        finally
+        {
+            _capturingHang = false;
+            Setup.Capturing = false;
+        }
     }
 
     /// <summary>Switches off the mods the Setup tab suspects of stalling the game, so the next launch can confirm it.</summary>

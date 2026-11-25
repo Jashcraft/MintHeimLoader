@@ -64,6 +64,36 @@ public static partial class GameLocator
                    || name.Equals("valheim.exe", StringComparison.OrdinalIgnoreCase);
         });
 
+    private static bool IsGameExecutable(string path)
+    {
+        var name = path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
+        return name.Equals("valheim.x86_64", StringComparison.OrdinalIgnoreCase)
+               || name.Equals("valheim.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The game process itself, as opposed to Steam's wrappers that merely carry its path as an argument:
+    /// the one whose own executable (argv[0]) is Valheim.
+    /// </summary>
+    public static int? FindGameProcess(string procRoot = "/proc")
+    {
+        if (!Directory.Exists(procRoot)) return null;
+
+        foreach (var dir in Directory.EnumerateDirectories(procRoot))
+        {
+            if (!int.TryParse(Path.GetFileName(dir), out var pid)) continue;
+            try
+            {
+                var argv0 = File.ReadAllText(Path.Combine(dir, "cmdline")).Split('\0')[0];
+                if (IsGameExecutable(argv0)) return pid;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        return null;
+    }
+
     /// <summary>Valheim's own log folder for the native build (the Windows build keeps it inside its Wine prefix).</summary>
     public static string PlayerLogDirectory(string home)
     {

@@ -241,7 +241,10 @@ public class UiSnapshotTests
                     "Loaded as \"PlantEverything\" 1.21.4, but the game then never reached the main menu, and this mod hasn't been in a launch that did.")],
                 stalledLog, history));
             vm.Setup.GameLogFolder = dir.Path;
-            window.Height = 1180;
+            vm.Setup.GameRunning = true;
+            vm.Setup.ShowHangReport(new HangReportInfo("/r/hang.txt", when.AddMinutes(1),
+                "Idle: the whole game is using only 2% of one core. It is waiting on something (a lock, the GPU, the disk or the network) rather than computing."));
+            window.Height = 1300;
             await WaitFor(() => false, 300);
             Assert.Equal(CheckState.Warning, stalled.Checks[4].State);
             Assert.Equal(["Advize-PlantEverything"], stalled.Checks[4].DisableMods);
