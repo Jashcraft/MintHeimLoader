@@ -9,6 +9,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        // The user usually alt-tabs back from the game, so re-read the BepInEx log when they return.
+        Activated += (_, _) => (DataContext as MainViewModel)?.RefreshSetup();
+
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not MainViewModel vm) return;

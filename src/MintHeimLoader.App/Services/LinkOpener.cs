@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 
 namespace MintHeimLoader.App.Services;
 
@@ -16,6 +17,12 @@ public static class LinkOpener
     public static void Open(string? url)
     {
         if (IsWebUrl(url)) Launcher(url!);
+    }
+
+    /// <summary>Opens a file or folder we created (such as the BepInEx log folder) in the desktop's default app.</summary>
+    public static void OpenPath(string path)
+    {
+        if (File.Exists(path) || Directory.Exists(path)) Launch(path);
     }
 
     private static void Launch(string url)

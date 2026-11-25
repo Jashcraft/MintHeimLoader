@@ -10,11 +10,13 @@ public static partial class GameLocator
     [GeneratedRegex("\"path\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase)]
     private static partial Regex LibraryPath();
 
-    /// <summary>Steam roots to try, in order: native, legacy symlink, Flatpak.</summary>
+    /// <summary>Steam roots to try: native, the ~/.steam symlinks (which may point anywhere), Flatpak.</summary>
     public static IEnumerable<string> SteamRoots(string home)
     {
         yield return Path.Combine(home, ".local/share/Steam");
         yield return Path.Combine(home, ".steam/steam");
+        yield return Path.Combine(home, ".steam/root");
+        yield return Path.Combine(home, ".steam/debian-installation");
         yield return Path.Combine(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam");
     }
 

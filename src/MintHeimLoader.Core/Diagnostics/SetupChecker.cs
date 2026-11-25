@@ -1,0 +1,211 @@
+using System.Text.RegularExpressions;
+using MintHeimLoader.Core.Profiles;
+
+namespace MintHeimLoader.Core.Diagnostics;
+
+public enum CheckState { Pass, Fail, Warning, Unknown }
+
+/// <param name="Fix">What to do about it, or null when there is nothing to do.</param>
+public sealed record CheckResult(string Title, CheckState State, string Detail, string? Fix = null);
+
+public sealed record ModLoadStatus(string FullName, string Name, CheckState State, string Detail);
+
+public sealed record SetupReport(
+    IReadOnlyList<CheckResult> Checks,
+    IReadOnlyList<ModLoadStatus> Mods,
+    LaunchLog? Log)
+{
+    /// <summary>Checks that need attention (failed or warned), not merely unknown.</summary>
+    public int IssueCount => Checks.Count(c => c.State is CheckState.Fail or CheckState.Warning);
+
+    public bool AllSetUp => Checks.Take(4).All(c => c.State == CheckState.Pass);
+}
+
+/// <param name="GameDirectory">Valheim's install folder, or null if it wasn't found.</param>
+/// <param name="ActiveOverlay">The profile overlay currently linked into the game folder, if any.</param>
+public sealed record SetupInputs(
+    string? GameDirectory,
+    ProfileManifest? Profile,
+    string? OverlayPath,
+    string? ActiveOverlay,
+    LaunchOptionsLookup LaunchOptions,
+    LaunchLog? Log);
+
+/// <summary>
+/// Works out, in the order things must happen, whether BepInEx and the selected profile's mods are really
+/// going to load, and (from the last launch's log) whether they actually did.
+/// </summary>
+public static partial class SetupChecker
+{
+    public const string RecommendedLaunchOption = "WINEDLLOVERRIDES=\"winhttp=n,b\" %command%";
+
+    private static readonly string[] RequiredLoaderFiles =
+        ["winhttp.dll", "doorstop_config.ini", "BepInEx/core/BepInEx.Preloader.dll"];
+
+    [GeneratedRegex(@"winhttp\s*=\s*n", RegexOptions.IgnoreCase)]
+    private static partial Regex WinHttpOverride();
+
+    public static SetupReport Evaluate(SetupInputs input)
+    {
+        var game = CheckGame(input);
+        var loader = CheckLoader(input);
+        var active = CheckActive(input);
+        var launch = CheckLaunchOption(input);
+        var ready = game.State == CheckState.Pass && loader.State == CheckState.Pass
+                                                  && active.State == CheckState.Pass && launch.State == CheckState.Pass;
+
+        var checks = new List<CheckResult> { game, loader, active, launch, CheckStarted(input, ready) };
+        return new SetupReport(checks, ModStatuses(input), input.Log);
+    }
+
+    private static CheckResult CheckGame(SetupInputs i) =>
+        i.GameDirectory is null
+            ? new("Valheim is installed", CheckState.Fail, "Valheim wasn't found in any Steam library.",
+                "Install Valheim through Steam, then restart MintHeimLoader.")
+            : new("Valheim is installed", CheckState.Pass, i.GameDirectory);
+
+    private static CheckResult CheckLoader(SetupInputs i)
+    {
+        const string title = "BepInEx is in this profile";
+
+        if (i.Profile is null || i.OverlayPath is null)
+            return new(title, CheckState.Unknown, "No profile is selected.", "Select or create a profile first.");
+
+        var loader = i.Profile.Find(ModInstaller.LoaderPackage);
+        if (loader is null)
+            return new(title, CheckState.Fail, $"'{i.Profile.Name}' has no BepInEx yet, so nothing can load.",
+                "Install any mod from Browse. BepInEx is added automatically.");
+
+        var missing = RequiredLoaderFiles
+            .Where(f => !File.Exists(Path.Combine(i.OverlayPath, f)) && !File.Exists(Path.Combine(i.OverlayPath, f + ".old")))
+            .ToList();
+
+        return missing.Count > 0
+            ? new(title, CheckState.Fail, $"BepInEx {loader.Version} is listed but these files are missing: {string.Join(", ", missing)}.",
+                "Uninstall BepInEx from the Installed tab and install a mod again to bring it back.")
+            : new(title, CheckState.Pass, $"BepInEx {loader.Version} is installed in '{i.Profile.Name}'.");
+    }
+
+    private static CheckResult CheckActive(SetupInputs i)
+    {
+        const string title = "This profile is active in Valheim's folder";
+
+        if (i.GameDirectory is null || i.OverlayPath is null)
+            return new(title, CheckState.Unknown, "Needs Valheim and a profile first.");
+
+        var overlay = Path.GetFullPath(i.OverlayPath);
+
+        if (i.ActiveOverlay is null)
+            return new(title, CheckState.Fail, "No profile is linked into Valheim's folder, so the game starts without mods.",
+                "Click \"Activate selected profile\" in the sidebar.");
+
+        if (!SamePath(i.ActiveOverlay, overlay))
+        {
+            var other = Directory.GetParent(i.ActiveOverlay)?.Name ?? "another profile";
+            return new(title, CheckState.Fail, $"'{other}' is the active profile, not this one.",
+                "Click \"Activate selected profile\" to switch.");
+        }
+
+        var entries = Directory.EnumerateFileSystemEntries(overlay).Select(Path.GetFileName).OfType<string>().ToList();
+        if (entries.Count == 0)
+            return new(title, CheckState.Warning, "This profile is active but empty.", "Install a mod from Browse.");
+
+        var broken = entries.Where(e => !IsLinkInto(Path.Combine(i.GameDirectory, e), Path.Combine(overlay, e))).ToList();
+        return broken.Count > 0
+            ? new(title, CheckState.Fail, $"These links in Valheim's folder are missing or changed: {string.Join(", ", broken.Take(5))}.",
+                "Click \"Activate selected profile\" again to repair them.")
+            : new(title, CheckState.Pass, "The profile is linked into Valheim's folder.");
+    }
+
+    private static CheckResult CheckLaunchOption(SetupInputs i)
+    {
+        const string title = "Steam launch option is set";
+        var how = $"In Steam: right-click Valheim, Properties, General, Launch Options, then paste: {RecommendedLaunchOption}";
+
+        var lookup = i.LaunchOptions;
+        if (!lookup.ConfigFound)
+            return new(title, CheckState.Unknown, "Couldn't read Steam's settings file to check.", how);
+
+        var options = lookup.Options;
+        if (string.IsNullOrWhiteSpace(options))
+            return new(title, CheckState.Fail,
+                "No launch option is set. Without it Proton ignores BepInEx, so the game starts without mods.",
+                how + " (If you just set it, Steam can take a moment, or a restart, to save it.)");
+
+        if (!WinHttpOverride().IsMatch(options))
+            return new(title, CheckState.Fail, $"It's set to \"{options}\", which doesn't enable BepInEx.", how);
+
+        return options.Contains("%command%", StringComparison.Ordinal)
+            ? new(title, CheckState.Pass, options)
+            : new(title, CheckState.Warning, $"\"{options}\" is missing %command%, so Steam won't start the game with it.", how);
+    }
+
+    private static CheckResult CheckStarted(SetupInputs i, bool ready)
+    {
+        const string title = "BepInEx started on the last launch";
+        var log = i.Log;
+
+        if (log is null)
+            return ready
+                ? new(title, CheckState.Unknown, "No BepInEx log yet, so the game hasn't been started with this profile.",
+                    "Launch Valheim from Steam, wait for the main menu, then come back here. This page refreshes when you return.")
+                : new(title, CheckState.Unknown, "Fix the items above first, then launch Valheim.");
+
+        var when = BepInExLog.FormatTime(log.Modified);
+
+        if (log.FatalError)
+            return new(title, CheckState.Fail, $"BepInEx hit a fatal error on {when}. See the problems below.");
+
+        if (log.BepInExVersion is null && log.Plugins.Count == 0)
+            return new(title, CheckState.Warning, $"The log from {when} doesn't show BepInEx starting.",
+                "Check the launch option and that the profile is active, then launch again.");
+
+        if (!log.ChainloaderFinished && log.Plugins.Count == 0)
+            return new(title, CheckState.Warning,
+                $"BepInEx {log.BepInExVersion} started on {when} but didn't finish loading. The game may have been closed early or crashed.");
+
+        return new(title, CheckState.Pass,
+            $"BepInEx {log.BepInExVersion} loaded {log.Plugins.Count} plugin{(log.Plugins.Count == 1 ? "" : "s")} on {when}.");
+    }
+
+    private static List<ModLoadStatus> ModStatuses(SetupInputs i)
+    {
+        var result = new List<ModLoadStatus>();
+        if (i.Profile is null) return result;
+
+        foreach (var mod in i.Profile.Mods.Where(m => !m.FullName.Equals(ModInstaller.LoaderPackage, StringComparison.OrdinalIgnoreCase)))
+        {
+            var name = mod.FullName[(mod.FullName.IndexOf('-') + 1)..];
+
+            if (!mod.Enabled)
+            {
+                result.Add(new(mod.FullName, name, CheckState.Unknown, "Disabled in this profile."));
+                continue;
+            }
+
+            if (i.Log is null)
+            {
+                result.Add(new(mod.FullName, name, CheckState.Unknown, "Not launched yet."));
+                continue;
+            }
+
+            var plugin = BepInExLog.MatchPackage(i.Log, name);
+            result.Add(plugin is not null
+                ? new(mod.FullName, name, CheckState.Pass, $"Loaded as \"{plugin.Name}\" {plugin.Version}.")
+                : new(mod.FullName, name, CheckState.Unknown,
+                    "Not matched in the log. Some mods load under a different internal name, so check the full list of loaded plugins."));
+        }
+
+        return result;
+    }
+
+    private static bool IsLinkInto(string linkPath, string expectedTarget)
+    {
+        var info = new FileInfo(linkPath);
+        var target = info.LinkTarget ?? new DirectoryInfo(linkPath).LinkTarget;
+        return target is not null && SamePath(target, expectedTarget);
+    }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a).TrimEnd('/'), Path.GetFullPath(b).TrimEnd('/'), StringComparison.Ordinal);
+}

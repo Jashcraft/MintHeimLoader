@@ -4,6 +4,8 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MintHeimLoader.App.Controls;
+using MintHeimLoader.Core.Diagnostics;
+using MintHeimLoader.Core.Profiles;
 using MintHeimLoader.App.ViewModels;
 using MintHeimLoader.App.Views;
 
@@ -156,6 +158,63 @@ public class UiSnapshotTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task RendersSetupTab()
+    {
+        if (Output is null) return;
+        var output = Output;
+
+        using var dir = new TempDir();
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", dir.Path);
+
+        var failing = SetupChecker.Evaluate(new SetupInputs(
+            "/games/Valheim",
+            new ProfileManifest { Name = "Default", Mods = [new() { FullName = "RandyKnapp-EpicLoot", Version = "0.15.6" }] },
+            dir.Path, null, new LaunchOptionsLookup(true, null), null));
+
+        var log = BepInExLog.Parse(
+            "[Message:   BepInEx] BepInEx 5.4.2200 - valheim (1/1/2026)\n" +
+            "[Info   :   BepInEx] Loading [Jotunn 2.20.0]\n" +
+            "[Info   :   BepInEx] Loading [Epic Loot 0.15.6]\n" +
+            "[Error  :   Epic Loot] Something went wrong while reading a config\n" +
+            "[Message:   BepInEx] Chainloader startup complete\n",
+            "/p/LogOutput.log", DateTimeOffset.UtcNow);
+        var working = new SetupReport(
+            [
+                new("Valheim is installed", CheckState.Pass, "/games/Valheim"),
+                new("BepInEx is in this profile", CheckState.Pass, "BepInEx 5.4.2200 is installed in 'Default'."),
+                new("This profile is active in Valheim's folder", CheckState.Pass, "The profile is linked into Valheim's folder."),
+                new("Steam launch option is set", CheckState.Pass, SetupChecker.RecommendedLaunchOption),
+                new("BepInEx started on the last launch", CheckState.Pass, "BepInEx 5.4.2200 loaded 2 plugins."),
+            ],
+            [new("RandyKnapp-EpicLoot", "EpicLoot", CheckState.Pass, "Loaded as \"Epic Loot\" 0.15.6.")],
+            log);
+
+        await HeadlessApp.Session.Value.Dispatch<bool>(async () =>
+        {
+            var vm = new MainViewModel();
+            var window = new MainWindow { DataContext = vm, Width = 1180, Height = 780 };
+            window.Show();
+            Directory.CreateDirectory(output);
+            window.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 2;
+
+            // Activating the window re-runs the real checks; let that finish so it can't overwrite ours.
+            await WaitFor(() => false, 500);
+
+            vm.Setup.Apply(working);
+            Assert.True(vm.Setup.HasPlugins);
+            Assert.True(vm.Setup.HasProblems);
+            Assert.Equal("Setup", vm.SetupTabHeader);
+            Capture(window, System.IO.Path.Combine(output, "8-setup-working.png"));
+
+            vm.Setup.Apply(failing);
+            Assert.True(vm.Setup.IssueCount >= 2);
+            Assert.Equal($"Setup ({vm.Setup.IssueCount})", vm.SetupTabHeader);
+            Capture(window, System.IO.Path.Combine(output, "7-setup-failing.png"));
+            return true;
+        }, CancellationToken.None);
+    }
+
     private static async Task WaitFor(Func<bool> condition, int timeoutMs = 20000)
     {
         var until = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -169,8 +228,12 @@ public class UiSnapshotTests
 
     private static void Capture(Window window, string path)
     {
-        Dispatcher.UIThread.RunJobs();
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        // Layout runs on one tick and the frame is drawn on the next, so a single tick captures stale content.
+        for (var i = 0; i < 2; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
 #pragma warning disable CS0618 // the replacement overload needs encoder options we don't care about
         window.CaptureRenderedFrame()!.Save(path);
 #pragma warning restore CS0618

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MintHeimLoader.Core;
+using MintHeimLoader.Core.Diagnostics;
 using MintHeimLoader.Core.Game;
 using MintHeimLoader.Core.Profiles;
 using MintHeimLoader.Core.Thunderstore;
@@ -30,6 +31,11 @@ public partial class MainViewModel : ViewModelBase
 
     public MainViewModel()
     {
+        Setup = new SetupViewModel(RefreshSetup);
+        Setup.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SetupViewModel.TabHeader)) OnPropertyChanged(nameof(SetupTabHeader));
+        };
         _installer = new ModInstaller(_store);
         _client = new ThunderstoreClient(new HttpClient(), AppPaths.CacheDirectory);
 
@@ -38,6 +44,9 @@ public partial class MainViewModel : ViewModelBase
 
         GameStatus = _gameDirectory ?? "Valheim not found. Install it through Steam first.";
     }
+
+    public SetupViewModel Setup { get; }
+    public string SetupTabHeader => Setup.TabHeader;
 
     public ObservableCollection<string> Profiles { get; } = [];
     public ObservableCollection<InstalledModViewModel> Installed { get; } = [];
@@ -249,6 +258,7 @@ public partial class MainViewModel : ViewModelBase
             _activator.Activate(_store.OverlayPath(_profile.Name));
             ActiveProfileName = _profile.Name;
             Status = $"'{_profile.Name}' is now active. Launch Valheim to play with it.";
+            RefreshSetup();
         }
         catch (ProfileActivationException ex)
         {
@@ -265,6 +275,7 @@ public partial class MainViewModel : ViewModelBase
         _activator.Deactivate();
         ActiveProfileName = "none";
         Status = "Profile deactivated. Valheim will start unmodded.";
+        RefreshSetup();
     }
 
     [RelayCommand]
@@ -294,6 +305,28 @@ public partial class MainViewModel : ViewModelBase
     {
         RefreshInstalled();
         RefreshBrowse();
+        RefreshSetup();
+    }
+
+    /// <summary>Re-reads the game folder, Steam's settings and BepInEx's log. Cheap enough to run whenever the window is focused.</summary>
+    public void RefreshSetup()
+    {
+        try
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var overlay = _profile is null ? null : _store.OverlayPath(_profile.Name);
+            var log = overlay is null ? null : BepInExLog.Read(Path.Combine(overlay, "BepInEx", "LogOutput.log"));
+
+            Setup.Apply(SetupChecker.Evaluate(new SetupInputs(
+                _gameDirectory, _profile, overlay, _activator?.ActiveOverlay,
+                SteamLaunchOptions.Find(GameLocator.SteamAppId, GameLocator.SteamRoots(home)), log)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Setup.Summary = "Couldn't run the checks: " + ex.Message;
+        }
+
+        OnPropertyChanged(nameof(SetupTabHeader));
     }
 
     private void RefreshInstalled()

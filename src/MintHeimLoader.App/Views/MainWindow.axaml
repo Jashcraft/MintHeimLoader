@@ -315,6 +315,123 @@
                         </Grid>
                     </DockPanel>
                 </TabItem>
+
+                <TabItem Header="{Binding SetupTabHeader}">
+                    <ContentControl Content="{Binding Setup}">
+                        <ContentControl.ContentTemplate>
+                            <DataTemplate x:DataType="vm:SetupViewModel">
+                                <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel Spacing="14" Margin="0,0,14,24" MaxWidth="860" HorizontalAlignment="Stretch">
+
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Text="Is it working?" FontSize="22" FontWeight="Bold" />
+                                                <TextBlock Text="{Binding Summary}" Classes="muted" />
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Classes="ghost" Content="Re-check" VerticalAlignment="Top"
+                                                    Command="{Binding RecheckCommand}" />
+                                        </Grid>
+
+                                        <!-- Setup checklist -->
+                                        <ItemsControl ItemsSource="{Binding Checks}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:CheckRowViewModel">
+                                                    <Border Classes="card" Margin="0,0,0,8">
+                                                        <Grid ColumnDefinitions="Auto,*,Auto">
+                                                            <TextBlock Text="{Binding Icon}" Foreground="{Binding IconBrush}"
+                                                                       FontSize="20" FontWeight="Bold" Width="30" Margin="0,0,10,0"
+                                                                       VerticalAlignment="Top" />
+                                                            <StackPanel Grid.Column="1" Spacing="3">
+                                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" />
+                                                                <SelectableTextBlock Text="{Binding Detail}" Classes="muted" TextWrapping="Wrap" />
+                                                                <SelectableTextBlock Text="{Binding Fix}" IsVisible="{Binding HasFix}"
+                                                                                     Foreground="{StaticResource Warn}" TextWrapping="Wrap"
+                                                                                     Margin="0,4,0,0" />
+                                                            </StackPanel>
+                                                            <Button Grid.Column="2" Classes="ghost" Content="Copy launch option"
+                                                                    IsVisible="{Binding CanCopy}" Command="{Binding CopyCommand}"
+                                                                    VerticalAlignment="Top" Margin="12,0,0,0" />
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <!-- Evidence from the last launch -->
+                                        <TextBlock Text="LAST LAUNCH" Classes="section" Margin="0,8,0,0" />
+                                        <Border Classes="card">
+                                            <StackPanel Spacing="12">
+                                                <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding NoLog}"
+                                                           Text="No BepInEx log yet. BepInEx writes one every time Valheim starts with it, so once you've launched the game this section shows exactly what loaded." />
+
+                                                <StackPanel Spacing="12" IsVisible="{Binding HasLog}">
+                                                    <TextBlock Text="{Binding LogSummary}" Classes="muted" />
+
+                                                    <StackPanel Spacing="6" IsVisible="{Binding HasProblems}">
+                                                        <TextBlock Text="PROBLEMS" Classes="section" Foreground="{StaticResource Danger}" Margin="0" />
+                                                        <ItemsControl ItemsSource="{Binding Problems}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate x:DataType="x:String">
+                                                                    <SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12"
+                                                                                         Foreground="{StaticResource Danger}" Margin="0,0,0,4" />
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+
+                                                    <StackPanel Spacing="6">
+                                                        <TextBlock Text="PLUGINS BEPINEX LOADED" Classes="section" Margin="0" />
+                                                        <TextBlock Text="None. BepInEx started but loaded no mods." Classes="muted"
+                                                                   IsVisible="{Binding !HasPlugins}" />
+                                                        <ItemsControl ItemsSource="{Binding Plugins}" IsVisible="{Binding HasPlugins}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate x:DataType="x:String">
+                                                                    <Border Classes="pill" Margin="0,0,6,6" Padding="10,3">
+                                                                        <TextBlock Text="{Binding}" FontSize="12" Foreground="{StaticResource Mint}" />
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+
+                                                    <Button Classes="ghost" Content="Open log folder" HorizontalAlignment="Left"
+                                                            Command="{Binding OpenLogFolderCommand}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Per-mod status -->
+                                        <StackPanel Spacing="8" IsVisible="{Binding HasMods}">
+                                            <TextBlock Text="YOUR MODS IN THIS PROFILE" Classes="section" Margin="0,8,0,0" />
+                                            <ItemsControl ItemsSource="{Binding Mods}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:ModLoadRowViewModel">
+                                                        <Border Classes="card" Margin="0,0,0,6" Padding="14,10">
+                                                            <Grid ColumnDefinitions="Auto,*">
+                                                                <TextBlock Text="{Binding Icon}" Foreground="{Binding IconBrush}"
+                                                                           FontSize="16" FontWeight="Bold" Width="26" VerticalAlignment="Center" />
+                                                                <StackPanel Grid.Column="1" Spacing="1">
+                                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                                    <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
+                                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Text="Tip: BepInEx doesn't draw anything on Valheim's main menu or open a console under Proton. The plugin list above, read straight from BepInEx's own log, is how you can tell a mod really loaded." />
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DataTemplate>
+                        </ContentControl.ContentTemplate>
+                    </ContentControl>
+                </TabItem>
             </TabControl>
         </Grid>
 
