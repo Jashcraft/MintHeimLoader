@@ -24,7 +24,7 @@
     </Application.Resources>
 
     <Application.Styles>
-        <FluentTheme />
+        <Fluent2Theme />
 
         <Style Selector="Window">
             <Setter Property="Background" Value="{StaticResource Bg}" />
