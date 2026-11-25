@@ -1,0 +1,168 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MintHeimLoader.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="700"
+        x:Class="MintHeimLoader.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="1180" Height="740" MinWidth="860" MinHeight="520"
+        WindowStartupLocation="CenterScreen"
+        Title="MintHeimLoader">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Grid RowDefinitions="*,Auto">
+        <Grid Grid.Row="0" ColumnDefinitions="270,*">
+
+            <!-- Sidebar -->
+            <Border Grid.Column="0" Background="{StaticResource Sidebar}"
+                    BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+                <DockPanel Margin="18,20,18,18">
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,22">
+                        <TextBlock Text="MintHeim" FontSize="24" FontWeight="Bold" Foreground="{StaticResource Mint}" />
+                        <TextBlock Text="Loader for Valheim" Classes="muted" />
+                    </StackPanel>
+
+                    <!-- Bottom: game controls -->
+                    <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+                        <Border Classes="card" Padding="12,10">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="ACTIVE IN GAME" Classes="section" Margin="0,0,0,2" />
+                                <TextBlock Text="{Binding ActiveProfileName}" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Border>
+                        <Button Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                Content="Activate selected profile"
+                                Command="{Binding ActivateCommand}" IsEnabled="{Binding CanUseGame}" />
+                        <Grid ColumnDefinitions="*,8,*">
+                            <Button Grid.Column="0" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="Launch" Command="{Binding LaunchGameCommand}" IsEnabled="{Binding CanUseGame}" />
+                            <Button Grid.Column="2" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="Deactivate" Command="{Binding DeactivateCommand}" IsEnabled="{Binding CanUseGame}" />
+                        </Grid>
+                        <TextBlock Text="{Binding GameStatus}" Classes="muted" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- Profile list -->
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="PROFILES" Classes="section" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,10,0,0">
+                        <TextBox Watermark="Profile name…" Text="{Binding NewProfileName}" />
+                        <Grid ColumnDefinitions="*,6,*,6,*">
+                            <Button Grid.Column="0" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="New" Command="{Binding CreateProfileCommand}" />
+                            <Button Grid.Column="2" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="Copy" Command="{Binding CloneProfileCommand}"
+                                    ToolTip.Tip="Copy the selected profile to the name above" />
+                            <Button Grid.Column="4" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="Delete" Command="{Binding DeleteProfileCommand}" />
+                        </Grid>
+                    </StackPanel>
+                    <ListBox Classes="profiles" ItemsSource="{Binding Profiles}"
+                             SelectedItem="{Binding SelectedProfileName}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{Binding}" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- Main content -->
+            <TabControl Grid.Column="1" Margin="24,16,24,8" Background="Transparent">
+
+                <TabItem Header="Installed">
+                    <DockPanel Margin="0,12,0,0">
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                            <TextBlock VerticalAlignment="Center" Classes="muted"
+                                       Text="Order matters only between mods that don't depend on each other. BepInEx loads dependencies first." />
+                            <Button Grid.Column="1" Classes="accent" Content="{Binding UpdateAllText}"
+                                    Command="{Binding UpdateAllCommand}" IsVisible="{Binding HasUpdates}" />
+                        </Grid>
+
+                        <ListBox ItemsSource="{Binding Installed}" SelectionMode="Single">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:InstalledModViewModel">
+                                    <Border Classes="card">
+                                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto">
+                                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
+                                                    <Border Classes="pill" IsVisible="{Binding IsDependency}">
+                                                        <TextBlock Text="dependency" FontSize="11" Foreground="{StaticResource Mint}" />
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock Classes="muted" FontSize="12">
+                                                    <Run Text="{Binding Owner}" /><Run Text="  ·  v" /><Run Text="{Binding Version}" />
+                                                </TextBlock>
+                                            </StackPanel>
+
+                                            <Button Grid.Column="1" Classes="ghost" Margin="0,0,10,0" Content="{Binding UpdateText}"
+                                                    Command="{Binding UpdateCommand}" IsVisible="{Binding HasUpdate}"
+                                                    Foreground="{StaticResource Warn}" ToolTip.Tip="Update to the newest version" />
+                                            <ToggleSwitch Grid.Column="2" IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                                          OnContent="" OffContent="" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                            <Button Grid.Column="3" Classes="icon" Content="▲" Command="{Binding MoveUpCommand}"
+                                                    ToolTip.Tip="Load earlier" />
+                                            <Button Grid.Column="4" Classes="icon" Content="▼" Command="{Binding MoveDownCommand}"
+                                                    ToolTip.Tip="Load later" />
+                                            <Button Grid.Column="5" Classes="icon" Content="✕" Command="{Binding RemoveCommand}"
+                                                    Foreground="{StaticResource Danger}" ToolTip.Tip="Uninstall" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+
+                <TabItem Header="Browse">
+                    <DockPanel Margin="0,12,0,0">
+                        <TextBox DockPanel.Dock="Top" Margin="0,0,0,12" Watermark="Search Thunderstore (name, author, description)…"
+                                 Text="{Binding SearchText}" />
+                        <ListBox ItemsSource="{Binding Browse}" SelectionMode="Single">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BrowseModViewModel">
+                                    <Border Classes="card">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <StackPanel Spacing="3" Margin="0,0,16,0">
+                                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
+                                                    <TextBlock Text="{Binding Owner}" Classes="muted" VerticalAlignment="Bottom" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap"
+                                                           MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Classes="muted" FontSize="12">
+                                                    <Run Text="v" /><Run Text="{Binding Version}" /><Run Text="  ·  " /><Run Text="{Binding Size}" /><Run Text="  ·  " /><Run Text="{Binding Rating}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Classes="accent" VerticalAlignment="Center"
+                                                    Content="{Binding ButtonText}" Command="{Binding InstallCommand}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+            </TabControl>
+        </Grid>
+
+        <!-- Status bar -->
+        <Border Grid.Row="1" Background="{StaticResource Sidebar}" BorderBrush="{StaticResource Line}"
+                BorderThickness="0,1,0,0" Padding="18,8">
+            <Grid ColumnDefinitions="*,220">
+                <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <ProgressBar Grid.Column="1" Minimum="0" Maximum="1" Value="{Binding Progress}"
+                             IsVisible="{Binding IsBusy}" Foreground="{StaticResource Mint}" Height="6"
+                             VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

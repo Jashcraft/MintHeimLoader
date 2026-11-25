@@ -1,0 +1,71 @@
+using System.Text.RegularExpressions;
+
+namespace MintHeimLoader.Core.Game;
+
+/// <summary>Finds the Steam install of Valheim (app 892970) across library folders.</summary>
+public static partial class GameLocator
+{
+    public const string SteamAppId = "892970";
+
+    [GeneratedRegex("\"path\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase)]
+    private static partial Regex LibraryPath();
+
+    /// <summary>Steam roots to try, in order: native, legacy symlink, Flatpak.</summary>
+    public static IEnumerable<string> SteamRoots(string home)
+    {
+        yield return Path.Combine(home, ".local/share/Steam");
+        yield return Path.Combine(home, ".steam/steam");
+        yield return Path.Combine(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam");
+    }
+
+    public static string? FindValheim(string? home = null, IEnumerable<string>? steamRoots = null)
+    {
+        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        foreach (var root in steamRoots ?? SteamRoots(home))
+        {
+            foreach (var library in Libraries(root))
+            {
+                var game = Path.Combine(library, "steamapps", "common", "Valheim");
+                var manifest = Path.Combine(library, "steamapps", $"appmanifest_{SteamAppId}.acf");
+                if (File.Exists(Path.Combine(game, "valheim.exe")) || (Directory.Exists(game) && File.Exists(manifest)))
+                    return game;
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string> Libraries(string steamRoot)
+    {
+        if (!Directory.Exists(steamRoot)) yield break;
+
+        yield return steamRoot;
+
+        var vdf = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
+        if (!File.Exists(vdf)) yield break;
+
+        foreach (Match m in LibraryPath().Matches(File.ReadAllText(vdf)))
+            yield return m.Groups[1].Value.Replace(@"\\", @"\");
+    }
+
+    /// <summary>True if a Valheim process is running; swapping profiles underneath it would be unsafe.</summary>
+    public static bool IsRunning()
+    {
+        if (!Directory.Exists("/proc")) return false;
+
+        foreach (var dir in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(dir), out _)) continue;
+            try
+            {
+                var cmd = File.ReadAllText(Path.Combine(dir, "cmdline"));
+                if (cmd.Contains("valheim.exe", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            catch (IOException) { } // process exited while we were looking
+            catch (UnauthorizedAccessException) { }
+        }
+
+        return false;
+    }
+}
