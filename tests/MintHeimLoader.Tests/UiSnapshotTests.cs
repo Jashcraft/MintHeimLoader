@@ -196,7 +196,11 @@ public class UiSnapshotTests
             var window = new MainWindow { DataContext = vm, Width = 1180, Height = 780 };
             window.Show();
             Directory.CreateDirectory(output);
-            window.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex = 2;
+            var tabs = window.GetVisualDescendants().OfType<TabControl>().First();
+            tabs.SelectedIndex = 0;
+            await WaitFor(() => false, 300);
+            Capture(window, System.IO.Path.Combine(output, "10-tabs-installed.png"));
+            tabs.SelectedIndex = 2;
 
             // Activating the window re-runs the real checks; let that finish so it can't overwrite ours.
             await WaitFor(() => false, 500);

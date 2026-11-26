@@ -12,6 +12,7 @@
         <Color x:Key="MintColor">#3DDC97</Color>
         <SolidColorBrush x:Key="Mint" Color="{StaticResource MintColor}" />
         <SolidColorBrush x:Key="MintDim" Color="#3DDC97" Opacity="0.14" />
+        <SolidColorBrush x:Key="TabSelected" Color="#1B3F3B" />
         <SolidColorBrush x:Key="Bg" Color="#0D1016" />
         <SolidColorBrush x:Key="Sidebar" Color="#121721" />
         <SolidColorBrush x:Key="Surface" Color="#171D29" />
@@ -159,9 +160,41 @@
             <Setter Property="Foreground" Value="{StaticResource Mint}" />
         </Style>
 
+        <!-- Tab headers: each tab is its own rounded chip, so they read as tabs; the active one is mint. -->
         <Style Selector="TabItem">
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="Padding" Value="14,8" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="18,9" />
+            <Setter Property="Margin" Value="0,0,8,10" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{StaticResource TextMuted}" />
+            <Setter Property="Background" Value="{StaticResource Surface}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="PART_LayoutRoot"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="9"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Name="PART_ContentPresenter"
+                                          Content="{TemplateBinding Header}"
+                                          ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="TabItem:pointerover">
+            <Setter Property="Background" Value="{StaticResource SurfaceHover}" />
+            <Setter Property="Foreground" Value="{StaticResource TextMain}" />
+        </Style>
+        <Style Selector="TabItem:selected">
+            <Setter Property="Background" Value="{StaticResource TabSelected}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Mint}" />
+            <Setter Property="Foreground" Value="{StaticResource Mint}" />
         </Style>
     </Application.Styles>
 </Application>
