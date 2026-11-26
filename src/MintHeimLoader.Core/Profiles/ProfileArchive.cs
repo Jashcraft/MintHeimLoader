@@ -68,7 +68,7 @@ public static partial class ProfileArchiveFile
             {
                 var info = new FileInfo(file);
                 // A link could point anywhere on disk; never follow one into an export that gets shared.
-                if (info.LinkTarget is not null || !IsSettingsFile(file) || info.Length > MaxFileBytes) { skipped++; continue; }
+                if (info.LinkTarget is not null || ProfileStore.IsLogFile(file) || !IsSettingsFile(file) || info.Length > MaxFileBytes) { skipped++; continue; }
 
                 included.Add((Path.GetRelativePath(configDir, file).Replace(Path.DirectorySeparatorChar, '/'), file));
             }
@@ -191,6 +191,8 @@ public static partial class ProfileArchiveFile
 
             var relative = SafeConfigPath(entry.FullName)
                            ?? throw new ProfileArchiveException($"The file contains an unsafe or unexpected path ('{entry.FullName}'), so it was refused.");
+
+            if (ProfileStore.IsLogFile(relative)) continue; // logs aren't part of a profile; ignore ones other tools packed in
 
             if (!IsSettingsFile(relative))
                 throw new ProfileArchiveException($"The file contains '{entry.FullName}', which isn't a settings file, so it was refused.");

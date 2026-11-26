@@ -56,6 +56,15 @@ On Debian systems, the full text of the GNU General Public License version 3 is 
 /usr/share/common-licenses/GPL-3.
 TXT
 
+
+# A build must never carry a developer's own logs, launch history, hang reports or settings.
+stray="$(find "$work" \( -iname '*.log' -o -iname 'LogOutput*' -o -iname 'launch-history.json' -o -iname 'hang-*.txt' -o -iname 'settings.json' \) -not -path '*/usr/share/doc/*' | head -5)"
+if [ -n "$stray" ]; then
+    echo "Refusing to package: found files that belong to a user's data, not the app:" >&2
+    echo "$stray" >&2
+    exit 1
+fi
+
 # Sensible permissions: root-owned, readable by everyone, writable by no one but root.
 find "$work" -type d -exec chmod 755 {} +
 find "$work" -type f -exec chmod 644 {} +

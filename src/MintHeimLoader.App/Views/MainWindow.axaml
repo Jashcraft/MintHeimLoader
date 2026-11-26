@@ -505,7 +505,7 @@
                                         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsPortable}"
                                                    Text="Portable mode: everything is kept in the data folder next to the program, so you can move or delete the whole folder as one." />
                                         <Border Classes="card" Padding="14,10">
-                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,12,Auto,12,Auto" RowSpacing="0">
+                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,12,Auto,12,Auto,12,Auto" RowSpacing="0">
                                                 <!-- The Valheim folder: found automatically, or chosen by hand -->
                                                 <StackPanel Spacing="1">
                                                     <TextBlock FontWeight="SemiBold">
@@ -554,6 +554,21 @@
                                                 <Button Grid.Row="4" Grid.Column="1" Classes="ghost" Content="Open folder" VerticalAlignment="Top"
                                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                                         Margin="12,0,0,0" Command="{Binding OpenProfilesFolderCommand}" />
+
+                                                <StackPanel Grid.Row="6" Spacing="1">
+                                                    <TextBlock FontWeight="SemiBold">
+                                                        <Run Text="Logs and history" />
+                                                        <Run Text="{Binding LogsSummary, StringFormat='  ·  {0}'}" Foreground="{StaticResource TextMuted}" />
+                                                    </TextBlock>
+                                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                                               Text="The record of past launches: each launch's result, every profile's last BepInEx log and any hang reports. Clearing it starts fresh and doesn't touch your mods or settings." />
+                                                    <TextBlock Text="{Binding LogsMessage}" IsVisible="{Binding HasLogsMessage}"
+                                                               Foreground="{StaticResource Warn}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                </StackPanel>
+                                                <Button Grid.Row="6" Grid.Column="1" Classes="ghost" VerticalAlignment="Top"
+                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="12,0,0,0"
+                                                        Content="{Binding ClearLogsLabel}" IsEnabled="{Binding HasLogsToClear}"
+                                                        Command="{Binding ClearLogsCommand}" />
                                             </Grid>
                                         </Border>
 

@@ -44,7 +44,7 @@ public partial class MainViewModel : ViewModelBase
     {
         _autoDetectGame = autoDetectGame ?? (() => GameLocator.FindValheim());
         Setup = new SetupViewModel(RefreshSetup, DisableMods, () => _ = CaptureHangAsync(automatic: false),
-            () => _ = ChooseGameFolderAsync(), UseAutomaticGameFolder);
+            () => _ = ChooseGameFolderAsync(), UseAutomaticGameFolder, ClearLogsAndHistory);
         Setup.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SetupViewModel.TabHeader)) OnPropertyChanged(nameof(SetupTabHeader));
@@ -263,6 +263,32 @@ public partial class MainViewModel : ViewModelBase
         }
 
         RefreshAll();
+    }
+
+    /// <summary>Forgets past launches: the history, each profile's BepInEx log (which the history is rebuilt from) and hang reports.</summary>
+    private void ClearLogsAndHistory()
+    {
+        if (GameLocator.IsRunning())
+        {
+            Setup.LogsMessage = "Close Valheim first: it is still writing its log.";
+            Status = Setup.LogsMessage;
+            return;
+        }
+
+        try
+        {
+            var logs = _store.ClearLogs();
+            var launches = _history.Clear();
+            var reports = HangReports.Clear(_hangReportDirectory);
+            Setup.LogsMessage = $"Cleared {launches} remembered launches, {logs} BepInEx logs and {reports} hang reports. Your mods and settings are untouched.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Setup.LogsMessage = "Couldn't clear everything: " + ex.Message;
+        }
+
+        Status = Setup.LogsMessage;
+        RefreshSetup();
     }
 
     private void UseAutomaticGameFolder()
@@ -624,6 +650,7 @@ public partial class MainViewModel : ViewModelBase
 
             Setup.GameRunning = running;
             Setup.ShowHangReport(HangReports.Latest(_hangReportDirectory));
+            Setup.ShowLogs(history.Count, seen.Count, HangReports.All(_hangReportDirectory).Count);
 
             var playerLogs = GameLocator.PlayerLogDirectory(home);
             Setup.GameLogFolder = File.Exists(Path.Combine(playerLogs, "Player.log")) ? playerLogs : null;

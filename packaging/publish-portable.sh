@@ -13,6 +13,15 @@ rm -rf "$out" "$out.tar.gz"
 echo "Publishing $name ..."
 dotnet publish "$repo/src/MintHeimLoader.App" -c Release -r "$rid" --self-contained true -o "$out" --nologo -v quiet
 
+
+# A build must never carry a developer's own logs, launch history, hang reports or settings.
+stray="$(find "$out" \( -iname '*.log' -o -iname 'LogOutput*' -o -iname 'launch-history.json' -o -iname 'hang-*.txt' -o -iname 'settings.json' \) -not -path '*/usr/share/doc/*' | head -5)"
+if [ -n "$stray" ]; then
+    echo "Refusing to package: found files that belong to a user's data, not the app:" >&2
+    echo "$stray" >&2
+    exit 1
+fi
+
 # The marker file is what turns portable mode on (see AppPaths).
 cat > "$out/portable.txt" <<'TXT'
 This file makes MintHeimLoader portable: your profiles, downloaded mods and settings are kept in the

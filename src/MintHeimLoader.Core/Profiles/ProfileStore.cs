@@ -130,9 +130,52 @@ public sealed class ProfileStore
 
         var manifest = Load(source);
         CopyDirectory(OverlayPath(source), OverlayPath(newName));
+        RemoveRunTraces(OverlayPath(newName)); // a copy hasn't been launched, so it shouldn't carry the original's log
         manifest.Name = newName;
         Save(manifest);
         return manifest;
+    }
+
+    /// <summary>Where BepInEx writes its log for a profile; it is overwritten on each launch.</summary>
+    public string LogPath(string name) => Path.Combine(OverlayPath(name), "BepInEx", "LogOutput.log");
+
+    /// <summary>
+    /// Deletes every profile's BepInEx log, which is only a record of past launches. Mods and settings are untouched.
+    /// Returns how many logs were removed.
+    /// </summary>
+    public int ClearLogs()
+    {
+        var removed = 0;
+        foreach (var name in List())
+        {
+            var log = LogPath(name);
+            if (!File.Exists(log)) continue;
+
+            File.Delete(log);
+            removed++;
+        }
+
+        return removed;
+    }
+
+    /// <summary>Whether a file is a log (BepInEx's, Unity's, or any <c>.log</c>), which never belongs in a shared profile.</summary>
+    public static bool IsLogFile(string path)
+    {
+        var name = Path.GetFileName(path);
+        return name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
+               || name.Contains(".log.", StringComparison.OrdinalIgnoreCase)
+               || name.StartsWith("LogOutput", StringComparison.OrdinalIgnoreCase)
+               || name.StartsWith("output_log", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The log and BepInEx's rebuildable assembly cache: leftovers of running the game, not part of a profile.</summary>
+    private static void RemoveRunTraces(string overlay)
+    {
+        var log = Path.Combine(overlay, "BepInEx", "LogOutput.log");
+        if (File.Exists(log)) File.Delete(log);
+
+        var cache = Path.Combine(overlay, "BepInEx", "cache");
+        if (Directory.Exists(cache)) Directory.Delete(cache, recursive: true);
     }
 
     public void Delete(string name)

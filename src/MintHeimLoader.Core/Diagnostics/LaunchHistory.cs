@@ -80,6 +80,22 @@ public sealed class LaunchHistoryStore(string path)
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>Forgets every remembered launch. Returns how many there were.</summary>
+    public int Clear()
+    {
+        var count = Load().Count;
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+
+        return count;
+    }
+
     public List<LaunchRecord> Load()
     {
         try

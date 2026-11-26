@@ -225,6 +225,29 @@ public static class HangReports
         return path;
     }
 
+    /// <summary>The saved reports, newest first.</summary>
+    public static IReadOnlyList<string> All(string directory) =>
+        Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "hang-*.txt").OrderByDescending(f => f).ToList()
+            : [];
+
+    /// <summary>Deletes every saved report. Returns how many were removed.</summary>
+    public static int Clear(string directory)
+    {
+        var removed = 0;
+        foreach (var report in All(directory))
+        {
+            try
+            {
+                File.Delete(report);
+                removed++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        return removed;
+    }
+
     public static HangReportInfo? Latest(string directory)
     {
         if (!Directory.Exists(directory)) return null;

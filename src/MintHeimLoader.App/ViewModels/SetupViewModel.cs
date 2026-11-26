@@ -90,11 +90,13 @@ public partial class SetupViewModel : ViewModelBase
     private readonly Action? _captureHang;
     private readonly Action? _chooseGameFolder;
     private readonly Action? _useAutomaticGameFolder;
+    private readonly Action? _clearLogs;
 
     public SetupViewModel(
         Action recheck, Action<IReadOnlyList<string>>? disableMods = null, Action? captureHang = null,
-        Action? chooseGameFolder = null, Action? useAutomaticGameFolder = null)
+        Action? chooseGameFolder = null, Action? useAutomaticGameFolder = null, Action? clearLogs = null)
     {
+        _clearLogs = clearLogs;
         _recheck = recheck;
         _disableMods = disableMods;
         _captureHang = captureHang;
@@ -119,6 +121,10 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty] private string _hangReportSummary = "";
     [ObservableProperty] private int _issueCount;
     [ObservableProperty] private string _downloadsSummary = "";
+    [ObservableProperty] private string _logsSummary = "";
+    [ObservableProperty] private string _logsMessage = "";
+    [ObservableProperty] private bool _hasLogsToClear;
+    [ObservableProperty] private bool _confirmingClear;
     [ObservableProperty] private string _gameFolder = "Not found";
     [ObservableProperty] private string _gameFolderSource = "";
     [ObservableProperty] private string _gameFolderMessage = "";
@@ -163,6 +169,24 @@ public partial class SetupViewModel : ViewModelBase
     }
 
     public bool HasGameFolderMessage => GameFolderMessage.Length > 0;
+    public bool HasLogsMessage => LogsMessage.Length > 0;
+    public string ClearLogsLabel => ConfirmingClear ? "Click again to clear" : "Clear…";
+
+    partial void OnLogsMessageChanged(string value) => OnPropertyChanged(nameof(HasLogsMessage));
+    partial void OnConfirmingClearChanged(bool value) => OnPropertyChanged(nameof(ClearLogsLabel));
+
+    /// <summary>Says how much launch history, BepInEx logs and hang reports are stored.</summary>
+    public void ShowLogs(int launches, int logs, int hangReports)
+    {
+        List<string> parts = [];
+        if (launches > 0) parts.Add($"{launches} launch{(launches == 1 ? "" : "es")} remembered");
+        if (logs > 0) parts.Add($"{logs} BepInEx log{(logs == 1 ? "" : "s")}");
+        if (hangReports > 0) parts.Add($"{hangReports} hang report{(hangReports == 1 ? "" : "s")}");
+
+        HasLogsToClear = parts.Count > 0;
+        LogsSummary = parts.Count > 0 ? string.Join(", ", parts) : "nothing stored";
+        if (!HasLogsToClear) ConfirmingClear = false;
+    }
 
     partial void OnGameFolderMessageChanged(string value) => OnPropertyChanged(nameof(HasGameFolderMessage));
 
@@ -290,6 +314,18 @@ public partial class SetupViewModel : ViewModelBase
     private void OpenHangReport()
     {
         if (HangReportPath is not null) LinkOpener.OpenPath(HangReportPath);
+    }
+
+    /// <summary>Deleting needs a second click, so a stray click can't wipe the history.</summary>
+    [RelayCommand]
+    private void ClearLogs()
+    {
+        if (!HasLogsToClear) return;
+
+        if (!ConfirmingClear) { ConfirmingClear = true; return; }
+
+        ConfirmingClear = false;
+        _clearLogs?.Invoke();
     }
 
     [RelayCommand] private void ChooseGameFolder() => _chooseGameFolder?.Invoke();
