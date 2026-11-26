@@ -38,6 +38,49 @@ public static partial class GameLocator
         return null;
     }
 
+    /// <summary>Where the game folder came from.</summary>
+    public enum Source { Automatic, ChosenByUser }
+
+    /// <param name="Path">The Valheim folder.</param>
+    public sealed record Location(string Path, Source Source);
+
+    /// <summary>
+    /// The Valheim folder to use: the one the user chose if it still looks right, otherwise whatever
+    /// <paramref name="autoDetect"/> finds (null if neither works).
+    /// </summary>
+    public static Location? Resolve(string? chosen, Func<string?> autoDetect)
+    {
+        if (!string.IsNullOrWhiteSpace(chosen) && LooksLikeValheim(chosen)) return new Location(chosen, Source.ChosenByUser);
+
+        return autoDetect() is { } found ? new Location(found, Source.Automatic) : null;
+    }
+
+    /// <summary>A folder that holds the game: its executable (native or Windows build) or its data folder.</summary>
+    public static bool LooksLikeValheim(string folder) =>
+        Directory.Exists(folder)
+        && (File.Exists(Path.Combine(folder, "valheim.x86_64"))
+            || File.Exists(Path.Combine(folder, "valheim.exe"))
+            || Directory.Exists(Path.Combine(folder, "valheim_Data")));
+
+    /// <summary>
+    /// The Valheim folder for whatever the user picked, being forgiving about how close they got: the folder
+    /// itself, a folder containing <c>Valheim</c>, or a Steam library root. Null if none of those hold the game.
+    /// </summary>
+    public static string? FromChoice(string picked)
+    {
+        if (string.IsNullOrWhiteSpace(picked)) return null;
+
+        string[] candidates =
+        [
+            picked,
+            Path.Combine(picked, "Valheim"),
+            Path.Combine(picked, "common", "Valheim"),
+            Path.Combine(picked, "steamapps", "common", "Valheim"),
+        ];
+
+        return candidates.Select(c => Path.GetFullPath(c)).FirstOrDefault(LooksLikeValheim);
+    }
+
     private static IEnumerable<string> Libraries(string steamRoot)
     {
         if (!Directory.Exists(steamRoot)) yield break;

@@ -8,9 +8,10 @@ public enum CheckState { Pass, Fail, Warning, Unknown }
 /// <param name="Fix">What to do about it, or null when there is nothing to do.</param>
 /// <param name="Copy">Text worth putting on the clipboard to carry out the fix, if any.</param>
 /// <param name="DisableMods">Full names of mods the user can switch off to act on this check (suspects), if any.</param>
+/// <param name="OffersGameFolder">The fix is to point the app at the Valheim folder, so offer to do that.</param>
 public sealed record CheckResult(
     string Title, CheckState State, string Detail, string? Fix = null, string? Copy = null,
-    IReadOnlyList<string>? DisableMods = null);
+    IReadOnlyList<string>? DisableMods = null, bool OffersGameFolder = false);
 
 public sealed record ModLoadStatus(string FullName, string Name, CheckState State, string Detail);
 
@@ -88,7 +89,8 @@ public static partial class SetupChecker
     private static CheckResult CheckGame(SetupInputs i) =>
         i.GameDirectory is null
             ? new("Valheim is installed", CheckState.Fail, "Valheim wasn't found in any Steam library.",
-                "Install Valheim through Steam, then restart MintHeimLoader.")
+                "If Valheim is installed, choose its folder (the one containing valheim.x86_64). Otherwise install it through Steam first.",
+                OffersGameFolder: true)
             : new("Valheim is installed", CheckState.Pass, i.GameDirectory);
 
     private static CheckResult CheckLoader(SetupInputs i)

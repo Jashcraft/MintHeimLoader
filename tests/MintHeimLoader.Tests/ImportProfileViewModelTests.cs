@@ -489,6 +489,15 @@ internal sealed class FakeDialogs : IFileDialogs
 
     public ImportProfileViewModel? Shown { get; private set; }
     public string? SuggestedName { get; private set; }
+    public string? FolderToPick { get; set; }
+    public string? FolderTitle { get; private set; }
+
+    public Task<string?> PickFolderAsync(string title)
+    {
+        FolderTitle = title;
+        return Task.FromResult(FolderToPick);
+    }
+
     public Func<ExportProfileViewModel, Task> DriveExport { get; set; } = _ => Task.CompletedTask;
     public ExportProfileViewModel? ExportShown { get; private set; }
 
@@ -545,7 +554,7 @@ public class ProfileExportImportFlowTests
             File.WriteAllText(Cfg(Store.OverlayPath("Source"), "owner.alpha.cfg"), "Speed = 9");
             Store.Save(profile);
 
-            Vm = new MainViewModel { Dialogs = Dialogs };
+            Vm = new MainViewModel(autoDetectGame: () => null) { Dialogs = Dialogs }; // never touches a real Valheim install
             foreach (var name in Store.List()) Vm.Profiles.Add(name); // the app fills this at startup
         }
 

@@ -27,8 +27,10 @@ public partial class MainViewModel : ViewModelBase
     private readonly ModInstaller _installer;
     private readonly ProfileImporter _importer;
     private readonly ThunderstoreClient _client;
-    private readonly string? _gameDirectory;
-    private readonly ProfileActivator? _activator;
+    private readonly AppSettingsStore _settings = new(Path.Combine(AppPaths.DataRoot, "settings.json"));
+    private readonly Func<string?> _autoDetectGame;
+    private string? _gameDirectory;
+    private ProfileActivator? _activator;
 
     private Catalog? _catalog;
     private ProfileManifest? _profile;
@@ -37,9 +39,12 @@ public partial class MainViewModel : ViewModelBase
     private bool _gameWasRunning;
     private DateTimeOffset? _lastCapturedLaunch;
 
-    public MainViewModel()
+    /// <param name="autoDetectGame">Finds Valheim without the user's help; replaced in tests so they never touch a real install.</param>
+    public MainViewModel(Func<string?>? autoDetectGame = null)
     {
-        Setup = new SetupViewModel(RefreshSetup, DisableMods, () => _ = CaptureHangAsync(automatic: false));
+        _autoDetectGame = autoDetectGame ?? (() => GameLocator.FindValheim());
+        Setup = new SetupViewModel(RefreshSetup, DisableMods, () => _ = CaptureHangAsync(automatic: false),
+            () => _ = ChooseGameFolderAsync(), UseAutomaticGameFolder);
         Setup.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SetupViewModel.TabHeader)) OnPropertyChanged(nameof(SetupTabHeader));
@@ -48,10 +53,22 @@ public partial class MainViewModel : ViewModelBase
         _importer = new ProfileImporter(_store, _installer);
         _client = new ThunderstoreClient(new HttpClient(), AppPaths.CacheDirectory);
 
-        _gameDirectory = GameLocator.FindValheim();
-        if (_gameDirectory is not null) _activator = new ProfileActivator(_gameDirectory);
+        var chosen = _settings.Load().GameDirectory;
+        var location = GameLocator.Resolve(chosen, _autoDetectGame);
+        ApplyGameLocation(location);
+        if (chosen is not null && location?.Source != GameLocator.Source.ChosenByUser)
+            Setup.GameFolderMessage = $"The folder you chose earlier ({chosen}) no longer holds Valheim, so it was found automatically instead.";
+    }
 
-        GameStatus = _gameDirectory ?? "Valheim not found. Install it through Steam first.";
+    /// <summary>Points the app at a Valheim folder (or at none) and refreshes what depends on it.</summary>
+    private void ApplyGameLocation(GameLocator.Location? location)
+    {
+        _gameDirectory = location?.Path;
+        _activator = _gameDirectory is null ? null : new ProfileActivator(_gameDirectory);
+
+        GameStatus = _gameDirectory ?? "Valheim not found. Use Choose folder… on the Setup tab to locate it.";
+        Setup.ShowGameFolder(location);
+        OnPropertyChanged(nameof(CanUseGame));
     }
 
     /// <summary>The file pickers and import dialog; replaced in tests.</summary>
@@ -174,8 +191,7 @@ public partial class MainViewModel : ViewModelBase
             if (_store.List().Count == 0) _store.Create("Default");
             ReloadProfileList();
 
-            if (_activator?.ActiveOverlay is { } overlay)
-                ActiveProfileName = Directory.GetParent(overlay)?.Name ?? "none";
+            SyncActiveProfile();
 
             SelectedProfileName = Profiles.Contains(ActiveProfileName) ? ActiveProfileName : Profiles.FirstOrDefault();
 
@@ -200,6 +216,77 @@ public partial class MainViewModel : ViewModelBase
         {
             Status = "Startup failed: " + ex.Message;
         }
+    }
+
+    private void SyncActiveProfile() =>
+        ActiveProfileName = _activator?.ActiveOverlay is { } overlay ? Directory.GetParent(overlay)?.Name ?? "none" : "none";
+
+    // ---- the Valheim folder --------------------------------------------------------------------
+
+    /// <summary>A profile linked into the current folder would be stranded there if the folder changed.</summary>
+    private bool GameFolderIsLocked()
+    {
+        if (_activator?.ActiveOverlay is null) return false;
+
+        Setup.GameFolderMessage = "A profile is currently active in this Valheim folder. Click Deactivate first, then change the folder.";
+        Status = Setup.GameFolderMessage;
+        return true;
+    }
+
+    private async Task ChooseGameFolderAsync()
+    {
+        if (GameFolderIsLocked()) return;
+
+        var picked = await Dialogs.PickFolderAsync("Choose your Valheim folder");
+        if (picked is null) return;
+
+        if (GameLocator.FromChoice(picked) is not { } folder)
+        {
+            Setup.GameFolderMessage = $"That doesn't look like a Valheim folder ({picked}). Pick the folder that contains " +
+                                      "valheim.x86_64, usually …/steamapps/common/Valheim.";
+            Status = Setup.GameFolderMessage;
+            return;
+        }
+
+        Setup.GameFolderMessage = "";
+        ApplyGameLocation(new GameLocator.Location(folder, GameLocator.Source.ChosenByUser));
+        SyncActiveProfile();
+        Status = $"Using the Valheim folder {folder}.";
+
+        try
+        {
+            _settings.Save(new AppSettings { GameDirectory = folder });
+        }
+        catch (IOException ex)
+        {
+            Setup.GameFolderMessage = "This folder is in use now, but the choice couldn't be saved for next time: " + ex.Message;
+        }
+
+        RefreshAll();
+    }
+
+    private void UseAutomaticGameFolder()
+    {
+        if (GameFolderIsLocked()) return;
+
+        try
+        {
+            _settings.Save(new AppSettings());
+        }
+        catch (IOException ex)
+        {
+            Setup.GameFolderMessage = "Couldn't save the change: " + ex.Message;
+            return;
+        }
+
+        var location = GameLocator.Resolve(null, _autoDetectGame);
+        Setup.GameFolderMessage = "";
+        ApplyGameLocation(location);
+        SyncActiveProfile();
+        Status = location is null
+            ? "Valheim wasn't found automatically. Use Choose folder… to point to it."
+            : $"Using the Valheim folder found automatically: {location.Path}.";
+        RefreshAll();
     }
 
     // ---- profiles ------------------------------------------------------------------------------

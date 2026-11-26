@@ -20,6 +20,9 @@ public interface IFileDialogs
     /// <summary>Shows the export dialog and returns once it is closed; the model says what, if anything, was exported.</summary>
     Task ShowExportAsync(ExportProfileViewModel model);
 
+    /// <summary>Asks the user to pick a folder, or returns null if cancelled.</summary>
+    Task<string?> PickFolderAsync(string title);
+
     /// <summary>Asks which profile file to import, or returns null if cancelled.</summary>
     Task<string?> PickOpenPathAsync();
 
@@ -53,6 +56,14 @@ public sealed class AvaloniaFileDialogs : IFileDialogs
         });
 
         return file?.TryGetLocalPath();
+    }
+
+    public async Task<string?> PickFolderAsync(string title)
+    {
+        if (Owner?.StorageProvider is not { } storage) return null;
+
+        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
+        return folders.Count == 0 ? null : folders[0].TryGetLocalPath();
     }
 
     public async Task<string?> PickOpenPathAsync()

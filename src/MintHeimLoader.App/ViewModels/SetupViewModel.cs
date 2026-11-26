@@ -12,6 +12,7 @@ using CommunityToolkit.Mvvm.Input;
 using MintHeimLoader.App.Services;
 using MintHeimLoader.Core;
 using MintHeimLoader.Core.Diagnostics;
+using MintHeimLoader.Core.Game;
 using MintHeimLoader.Core.Profiles;
 
 namespace MintHeimLoader.App.ViewModels;
@@ -87,12 +88,18 @@ public partial class SetupViewModel : ViewModelBase
     private readonly Action _recheck;
     private readonly Action<IReadOnlyList<string>>? _disableMods;
     private readonly Action? _captureHang;
+    private readonly Action? _chooseGameFolder;
+    private readonly Action? _useAutomaticGameFolder;
 
-    public SetupViewModel(Action recheck, Action<IReadOnlyList<string>>? disableMods = null, Action? captureHang = null)
+    public SetupViewModel(
+        Action recheck, Action<IReadOnlyList<string>>? disableMods = null, Action? captureHang = null,
+        Action? chooseGameFolder = null, Action? useAutomaticGameFolder = null)
     {
         _recheck = recheck;
         _disableMods = disableMods;
         _captureHang = captureHang;
+        _chooseGameFolder = chooseGameFolder;
+        _useAutomaticGameFolder = useAutomaticGameFolder;
     }
 
     public ObservableCollection<CheckRowViewModel> Checks { get; } = [];
@@ -112,6 +119,11 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty] private string _hangReportSummary = "";
     [ObservableProperty] private int _issueCount;
     [ObservableProperty] private string _downloadsSummary = "";
+    [ObservableProperty] private string _gameFolder = "Not found";
+    [ObservableProperty] private string _gameFolderSource = "";
+    [ObservableProperty] private string _gameFolderMessage = "";
+    [ObservableProperty] private bool _hasGameFolder;
+    [ObservableProperty] private bool _isGameFolderChosen;
     [ObservableProperty] private string _profilesSummary = "";
 
     /// <summary>True when the app keeps its data beside itself rather than in the home folder.</summary>
@@ -148,6 +160,24 @@ public partial class SetupViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(HasHangReport));
         OnPropertyChanged(nameof(ShowHangSection));
+    }
+
+    public bool HasGameFolderMessage => GameFolderMessage.Length > 0;
+
+    partial void OnGameFolderMessageChanged(string value) => OnPropertyChanged(nameof(HasGameFolderMessage));
+
+    /// <summary>Shows which Valheim folder is in use and whether it was found or chosen by the user.</summary>
+    public void ShowGameFolder(GameLocator.Location? location)
+    {
+        HasGameFolder = location is not null;
+        IsGameFolderChosen = location?.Source == GameLocator.Source.ChosenByUser;
+        GameFolder = location?.Path ?? "Not found";
+        GameFolderSource = location?.Source switch
+        {
+            GameLocator.Source.ChosenByUser => "chosen by you",
+            GameLocator.Source.Automatic => "found automatically",
+            _ => "not found",
+        };
     }
 
     public void ShowHangReport(HangReportInfo? report)
@@ -195,9 +225,10 @@ public partial class SetupViewModel : ViewModelBase
             // The launch option is the one thing the user has to do by hand, so only offer to copy it while it's wrong.
             var mods = c.DisableMods;
             var canDisable = _disableMods is not null && mods is { Count: > 0 };
+            var canChoose = c.OffersGameFolder && _chooseGameFolder is not null;
             Checks.Add(new CheckRowViewModel(c.Title, c.State, c.Detail, c.Fix, c.State == CheckState.Pass ? null : c.Copy,
-                canDisable ? DisableLabel(mods!) : null,
-                canDisable ? () => _disableMods!(mods!) : null));
+                canDisable ? DisableLabel(mods!) : canChoose ? "Choose folder…" : null,
+                canDisable ? () => _disableMods!(mods!) : canChoose ? _chooseGameFolder : null));
         }
 
         foreach (var mod in report.Mods) Mods.Add(new ModLoadRowViewModel(mod));
@@ -259,6 +290,16 @@ public partial class SetupViewModel : ViewModelBase
     private void OpenHangReport()
     {
         if (HangReportPath is not null) LinkOpener.OpenPath(HangReportPath);
+    }
+
+    [RelayCommand] private void ChooseGameFolder() => _chooseGameFolder?.Invoke();
+
+    [RelayCommand] private void UseAutomaticGameFolder() => _useAutomaticGameFolder?.Invoke();
+
+    [RelayCommand]
+    private void OpenGameFolder()
+    {
+        if (HasGameFolder) LinkOpener.OpenPath(GameFolder);
     }
 
     [RelayCommand] private void OpenDownloadsFolder() => OpenFolder(DownloadsFolder);

@@ -256,6 +256,16 @@ public class UiSnapshotTests
             scroll.Offset = new Vector(0, 100000);
             await WaitFor(() => false, 200);
             Capture(window, System.IO.Path.Combine(output, "9b-setup-folders.png"));
+
+            // Valheim not found: the failing check offers the button, and the folders card explains.
+            vm.Setup.ShowGameFolder(null);
+            vm.Setup.GameFolderMessage = "That doesn't look like a Valheim folder (/home/jackal/Documents). Pick the folder that contains valheim.x86_64, usually …/steamapps/common/Valheim.";
+            vm.Setup.Apply(new SetupReport([SetupChecker.Evaluate(new SetupInputs(null, null, null, null, new LaunchOptionsLookup(true, null), null)).Checks[0]], [], null));
+            await WaitFor(() => false, 200);
+            Capture(window, System.IO.Path.Combine(output, "9c-setup-no-game.png"));
+            scroll.Offset = new Vector(0, 100000);
+            await WaitFor(() => false, 200);
+            Capture(window, System.IO.Path.Combine(output, "9d-setup-no-game-folders.png"));
             scroll.Offset = default;
             Assert.Equal(["Advize-PlantEverything"], stalled.Checks[4].DisableMods);
             Assert.Contains("PlantEverything", stalled.Checks[4].Detail);

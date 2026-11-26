@@ -505,8 +505,31 @@
                                         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsPortable}"
                                                    Text="Portable mode: everything is kept in the data folder next to the program, so you can move or delete the whole folder as one." />
                                         <Border Classes="card" Padding="14,10">
-                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,12,Auto" RowSpacing="0">
+                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,12,Auto,12,Auto" RowSpacing="0">
+                                                <!-- The Valheim folder: found automatically, or chosen by hand -->
                                                 <StackPanel Spacing="1">
+                                                    <TextBlock FontWeight="SemiBold">
+                                                        <Run Text="Valheim" />
+                                                        <Run Text="{Binding GameFolderSource, StringFormat='  ·  {0}'}" Foreground="{StaticResource TextMuted}" />
+                                                    </TextBlock>
+                                                    <SelectableTextBlock Text="{Binding GameFolder}" Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasGameFolder}" />
+                                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                                               Text="The game's install folder. If it wasn't found, or you have more than one copy, choose the folder that contains valheim.x86_64." />
+                                                    <TextBlock Text="{Binding GameFolderMessage}" IsVisible="{Binding HasGameFolderMessage}"
+                                                               Foreground="{StaticResource Warn}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Top">
+                                                    <Button Classes="ghost" Content="Choose folder…" HorizontalAlignment="Stretch"
+                                                            HorizontalContentAlignment="Center" Command="{Binding ChooseGameFolderCommand}" />
+                                                    <Button Classes="ghost" Content="Open folder" HorizontalAlignment="Stretch"
+                                                            HorizontalContentAlignment="Center" IsVisible="{Binding HasGameFolder}"
+                                                            Command="{Binding OpenGameFolderCommand}" />
+                                                    <Button Classes="ghost" Content="Detect automatically" HorizontalAlignment="Stretch"
+                                                            HorizontalContentAlignment="Center" IsVisible="{Binding IsGameFolderChosen}"
+                                                            Command="{Binding UseAutomaticGameFolderCommand}" />
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Row="2" Spacing="1">
                                                     <TextBlock FontWeight="SemiBold">
                                                         <Run Text="Downloaded mods" />
                                                         <Run Text="{Binding DownloadsSummary, StringFormat='  ·  {0}'}" Foreground="{StaticResource TextMuted}" />
@@ -515,10 +538,11 @@
                                                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                                                                Text="The original mod zips from Thunderstore. Safe to delete: your profiles keep their own copy, and a mod is downloaded again the next time it's needed." />
                                                 </StackPanel>
-                                                <Button Grid.Column="1" Classes="ghost" Content="Open folder" VerticalAlignment="Top"
+                                                <Button Grid.Row="2" Grid.Column="1" Classes="ghost" Content="Open folder" VerticalAlignment="Top"
+                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                                         Margin="12,0,0,0" Command="{Binding OpenDownloadsFolderCommand}" />
 
-                                                <StackPanel Grid.Row="2" Spacing="1">
+                                                <StackPanel Grid.Row="4" Spacing="1">
                                                     <TextBlock FontWeight="SemiBold">
                                                         <Run Text="Profiles" />
                                                         <Run Text="{Binding ProfilesSummary, StringFormat='  ·  {0}'}" Foreground="{StaticResource TextMuted}" />
@@ -527,7 +551,8 @@
                                                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                                                                Text="The installed mods and settings of each profile. Deleting a profile's folder removes that profile." />
                                                 </StackPanel>
-                                                <Button Grid.Row="2" Grid.Column="1" Classes="ghost" Content="Open folder" VerticalAlignment="Top"
+                                                <Button Grid.Row="4" Grid.Column="1" Classes="ghost" Content="Open folder" VerticalAlignment="Top"
+                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                                         Margin="12,0,0,0" Command="{Binding OpenProfilesFolderCommand}" />
                                             </Grid>
                                         </Border>
