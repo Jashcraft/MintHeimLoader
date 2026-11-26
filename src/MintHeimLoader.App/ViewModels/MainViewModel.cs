@@ -65,6 +65,10 @@ public partial class MainViewModel : ViewModelBase
     public ObservableCollection<BrowseModViewModel> Browse { get; } = [];
 
     [ObservableProperty] private string _status = "Starting…";
+
+    /// <summary>A reason an action was refused, shown beside the profile buttons where it can't be missed.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNotice))] private string _notice = "";
+    public bool HasNotice => Notice.Length > 0;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private double _progress;
     [ObservableProperty] private bool _isProgressIndeterminate;
@@ -152,7 +156,11 @@ public partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(UpdateAllText));
     }
 
-    partial void OnSelectedProfileNameChanged(string? value) => LoadProfile(value);
+    partial void OnSelectedProfileNameChanged(string? value)
+    {
+        Notice = "";
+        LoadProfile(value);
+    }
     partial void OnSearchTextChanged(string value) => ResetBrowse();
 
     // ---- startup -------------------------------------------------------------------------------
@@ -251,14 +259,27 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    private void Refuse(string message)
+    {
+        Notice = message;
+        Status = message;
+    }
+
     [RelayCommand]
     private void DeleteProfile()
     {
         if (_profile is null) return;
-        if (_profile.Name == ActiveProfileName) { Status = "Deactivate this profile before deleting it."; return; }
-        if (Profiles.Count == 1) { Status = "You need at least one profile."; return; }
+        if (_profile.Name == ActiveProfileName)
+        {
+            Refuse($"Can't delete '{_profile.Name}' because it's the active profile. " +
+                   "Select another profile and click Activate (or click Deactivate), then delete it.");
+            return;
+        }
+
+        if (Profiles.Count == 1) { Refuse("Can't delete your only profile. Create another one first."); return; }
 
         var name = _profile.Name;
+        Notice = "";
         _store.Delete(name);
         SelectedProfileName = null;
         ReloadProfileList();

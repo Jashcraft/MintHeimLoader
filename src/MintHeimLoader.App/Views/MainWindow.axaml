@@ -71,6 +71,10 @@
                                     Content="Import…" Command="{Binding ImportProfileCommand}"
                                     ToolTip.Tip="Create a profile from an exported file, or replace an existing one with it" />
                         </Grid>
+                        <Border IsVisible="{Binding HasNotice}" Background="{StaticResource Surface}"
+                                BorderBrush="{StaticResource Warn}" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                            <TextBlock Text="{Binding Notice}" Foreground="{StaticResource Warn}" FontSize="12" TextWrapping="Wrap" />
+                        </Border>
                     </StackPanel>
                     <ListBox Classes="profiles" ItemsSource="{Binding Profiles}"
                              SelectedItem="{Binding SelectedProfileName}">

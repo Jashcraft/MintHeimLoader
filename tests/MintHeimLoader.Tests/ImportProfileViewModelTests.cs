@@ -403,6 +403,68 @@ public class ProfileExportImportFlowTests
     }
 
     [Fact]
+    public void DeletingTheActiveProfileIsRefusedWithAClearNotice()
+    {
+        using var flow = new Flow();
+        flow.Store.Create("Other");
+        flow.Vm.Profiles.Add("Other");
+        flow.Vm.SelectedProfileName = "Source";
+        flow.Vm.ActiveProfileName = "Source";
+
+        flow.Vm.DeleteProfileCommand.Execute(null);
+
+        Assert.True(flow.Vm.HasNotice);
+        Assert.Contains("Can't delete 'Source' because it's the active profile", flow.Vm.Notice);
+        Assert.Contains("Select another profile", flow.Vm.Notice);
+        Assert.Equal(flow.Vm.Notice, flow.Vm.Status);
+        Assert.True(flow.Store.Exists("Source"));
+    }
+
+    [Fact]
+    public void TheNoticeGoesAwayOnceAnotherProfileIsSelected()
+    {
+        using var flow = new Flow();
+        flow.Store.Create("Other");
+        flow.Vm.Profiles.Add("Other");
+        flow.Vm.SelectedProfileName = "Source";
+        flow.Vm.ActiveProfileName = "Source";
+        flow.Vm.DeleteProfileCommand.Execute(null);
+        Assert.True(flow.Vm.HasNotice);
+
+        flow.Vm.SelectedProfileName = "Other";
+
+        Assert.False(flow.Vm.HasNotice);
+    }
+
+    [Fact]
+    public void DeletingYourOnlyProfileIsRefusedWithANotice()
+    {
+        using var flow = new Flow();
+        flow.Vm.SelectedProfileName = "Source";
+
+        flow.Vm.DeleteProfileCommand.Execute(null);
+
+        Assert.Contains("only profile", flow.Vm.Notice);
+        Assert.True(flow.Store.Exists("Source"));
+    }
+
+    [Fact]
+    public void DeletingAnInactiveProfileWorksAndShowsNoNotice()
+    {
+        using var flow = new Flow();
+        flow.Store.Create("Other");
+        flow.Vm.Profiles.Add("Other");
+        flow.Vm.SelectedProfileName = "Other";
+        flow.Vm.ActiveProfileName = "Source";
+
+        flow.Vm.DeleteProfileCommand.Execute(null);
+
+        Assert.False(flow.Store.Exists("Other"));
+        Assert.False(flow.Vm.HasNotice);
+        Assert.Equal("Deleted 'Other'.", flow.Vm.Status);
+    }
+
+    [Fact]
     public async Task ImportingAFileThatIsNotAProfileExplainsAndShowsNoDialog()
     {
         using var flow = new Flow();

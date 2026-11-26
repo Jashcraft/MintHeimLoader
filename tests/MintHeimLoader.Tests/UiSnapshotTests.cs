@@ -294,6 +294,11 @@ public class UiSnapshotTests
             await WaitFor(() => false, 500);
             Capture(main, System.IO.Path.Combine(output, "11-sidebar-export-import.png"));
 
+            var mainVm = (MainViewModel)main.DataContext!;
+            mainVm.Notice = "Can't delete 'Modded' because it's the active profile. Select another profile and click Activate (or click Deactivate), then delete it.";
+            await WaitFor(() => false, 200);
+            Capture(main, System.IO.Path.Combine(output, "11b-sidebar-notice.png"));
+
             var vm = new ImportProfileViewModel(archive, existing, "Modded");
             var dialog = new ImportProfileWindow { DataContext = vm };
             dialog.Show();
