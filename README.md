@@ -10,6 +10,8 @@ running under Proton is supported too.
 
 [All releases](https://github.com/Jashcraft/MintHeimLoader/releases) · [Report a problem](https://github.com/Jashcraft/MintHeimLoader/issues)
 
+![Installed mods in the Boss run profile, with the active profile starred](docs/screenshots/installed.png)
+
 ---
 
 ## What it is
@@ -37,6 +39,13 @@ and shows you what went wrong when a launch doesn't work.
   looks stuck.
 - **Your folders, your call.** Open the downloads, profiles or log folders from the app, point it at a Valheim
   install it couldn't find, and clear old logs and history when you want a fresh start.
+
+### Screenshots
+
+| | |
+| --- | --- |
+| ![Browse Thunderstore](docs/screenshots/browse.png)<br>**Browse** Thunderstore and read a mod's details before installing | ![The Is it working checklist](docs/screenshots/setup.png)<br>**Setup** checks that everything is wired up and the game reached the menu |
+| ![Importing a shared profile](docs/screenshots/import.png)<br>**Import** a shared profile and watch each mod install | ![Installed mods](docs/screenshots/installed.png)<br>**Installed** mods, with load order, on/off switches and updates |
 
 ## Install
 

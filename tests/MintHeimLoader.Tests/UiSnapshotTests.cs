@@ -377,6 +377,95 @@ public class UiSnapshotTests
         }, CancellationToken.None);
     }
 
+    /// <summary>The pictures in the README: a believable set-up built from real Thunderstore data.</summary>
+    [Fact]
+    public async Task RendersReadmeScreenshots()
+    {
+        if (Output is null || Sample is null || !File.Exists(Sample)) return;
+        var output = System.IO.Path.Combine(Output, "readme");
+
+        using var dir = new TempDir();
+        var cache = System.IO.Path.Combine(dir.Path, "MintHeimLoader", "cache");
+        Directory.CreateDirectory(cache);
+        File.Copy(Sample, System.IO.Path.Combine(cache, "valheim-packages.json"));
+        File.WriteAllText(System.IO.Path.Combine(cache, "valheim-packages.json.last-modified"),
+            DateTimeOffset.UtcNow.ToString("R"));
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", dir.Path);
+
+        // A Valheim folder with the native executable, so the app treats it as installed.
+        var game = System.IO.Path.Combine(dir.Path, "Steam", "steamapps", "common", "Valheim");
+        Directory.CreateDirectory(game);
+        File.WriteAllText(System.IO.Path.Combine(game, "valheim.x86_64"), "");
+
+        var store = new ProfileStore(System.IO.Path.Combine(dir.Path, "MintHeimLoader"));
+        store.Create("Default");
+        var main = store.Create("Boss run");
+        store.Create("Vanilla plus");
+        main.Mods =
+        [
+            new() { FullName = "denikson-BepInExPack_Valheim", Version = "5.4.2360", IsDependency = true },
+            new() { FullName = "ValheimModding-JsonDotNET", Version = "13.0.4", IsDependency = true },
+            new() { FullName = "ValheimModding-Jotunn", Version = "2.30.2", IsDependency = true },
+            new() { FullName = "RandyKnapp-EpicLoot", Version = "0.16.0" },
+            new() { FullName = "Advize-PlantEverything", Version = "1.21.2" },
+            new() { FullName = "Smoothbrain-Backpacks", Version = "1.3.8" },
+            new() { FullName = "Azumatt-AzuCraftyBoxes", Version = "1.8.19" },
+        ];
+        store.Save(main);
+        new ProfileActivator(game).Activate(store.OverlayPath("Boss run"));
+
+        var healthy = new SetupReport(
+                [
+                    new("Valheim is installed", CheckState.Pass, "~/.steam/steam/steamapps/common/Valheim"),
+                    new("BepInEx is in this profile", CheckState.Pass, "BepInEx 5.4.2360 is installed in 'Boss run'."),
+                    new("This profile is active in Valheim's folder", CheckState.Pass, "The profile is linked into Valheim's folder."),
+                    new("Steam launch option is set", CheckState.Pass, SetupChecker.NativeLaunchOption),
+                    new("Game started and reached the main menu", CheckState.Pass, "BepInEx 5.4.2360 loaded 4 plugins."),
+                ],
+                [],
+                BepInExLog.Parse(
+                    "[Message:   BepInEx] BepInEx 5.4.2360 - valheim (1/1/2026)\n" +
+                    "[Info   :   BepInEx] Loading [Jotunn 2.30.2]\n" +
+                    "[Info   :   BepInEx] Loading [Epic Loot 0.16.0]\n" +
+                    "[Info   :   BepInEx] Loading [Backpacks 1.3.8]\n" +
+                    "[Info   :   BepInEx] Loading [AzuCraftyBoxes 1.8.19]\n" +
+                    "[Message:   BepInEx] Chainloader startup complete\n",
+                    "/p/LogOutput.log", DateTimeOffset.UtcNow));
+
+        await HeadlessApp.Session.Value.Dispatch<bool>(async () =>
+        {
+            Directory.CreateDirectory(output);
+            string Out(string name) => System.IO.Path.Combine(output, name);
+
+            var vm = new MainViewModel(autoDetectGame: () => game);
+            var window = new MainWindow { DataContext = vm, Width = 1180, Height = 740 };
+            window.Show();
+            await vm.InitializeAsync();
+            await WaitFor(() => vm.Installed.Count >= 7, 30000);
+            await WaitFor(() => false, 500);
+
+            // The folder is a temp one, so show a typical Steam path and a healthy checklist instead.
+            vm.GameStatus = "~/.steam/steam/steamapps/common/Valheim";
+            vm.Setup.Apply(healthy);
+            var tabs = window.GetVisualDescendants().OfType<TabControl>().First();
+            tabs.SelectedIndex = 0;
+            Capture(window, Out("installed.png"));
+
+            tabs.SelectedIndex = 1;
+            vm.SearchText = "epic loot";
+            vm.SelectedBrowseMod = vm.Browse.First(b => b.Package.Name == "EpicLoot");
+            await WaitFor(() => !vm.Detail!.IsLoadingReadme);
+            await WaitFor(() => vm.Browse.Any(b => b.Icon is not null), 15000);
+            await WaitFor(() => false, 2500);
+            Capture(window, Out("browse.png"));
+
+            tabs.SelectedIndex = 2;
+            await WaitFor(() => false, 500);
+            Capture(window, Out("setup.png"));
+            return true;
+        }, CancellationToken.None);
+    }
+
     private static async Task WaitFor(Func<bool> condition, int timeoutMs = 20000)
     {
         var until = DateTime.UtcNow.AddMilliseconds(timeoutMs);
