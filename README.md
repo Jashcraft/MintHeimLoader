@@ -45,7 +45,7 @@ and shows you what went wrong when a launch doesn't work.
 | | |
 | --- | --- |
 | ![Browse Thunderstore](docs/screenshots/browse.png)<br>**Browse** Thunderstore and read a mod's details before installing | ![The Is it working checklist](docs/screenshots/setup.png)<br>**Setup** checks that everything is wired up and the game reached the menu |
-| ![Importing a shared profile](docs/screenshots/import.png)<br>**Import** a shared profile and watch each mod install | ![Installed mods](docs/screenshots/installed.png)<br>**Installed** mods, with load order, on/off switches and updates |
+| ![Importing a shared profile](docs/screenshots/import.png)<br>**Import** a shared profile and watch each mod install | |
 
 ## Install
 
