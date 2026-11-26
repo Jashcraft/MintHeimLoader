@@ -4,14 +4,18 @@
         x:Class="MintHeimLoader.App.Views.ImportProfileWindow"
         x:DataType="vm:ImportProfileViewModel"
         Title="Import profile"
-        Width="560" Height="680" MinWidth="460" MinHeight="520"
+        Width="560" Height="700" MinWidth="460" MinHeight="560"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource Bg}">
     <DockPanel Margin="24,20,24,20">
-        <!-- Buttons -->
+        <!-- Buttons: choose, then watch, then close -->
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,16,0,0">
-            <Button Classes="ghost" Content="Cancel" Click="OnCancel" />
-            <Button Classes="accent" Content="Import" IsEnabled="{Binding CanImport}" Click="OnImport" />
+            <Button Classes="ghost" Content="Cancel" IsVisible="{Binding IsEditing}" Click="OnClose" />
+            <Button Classes="accent" Content="Import" IsVisible="{Binding IsEditing}"
+                    IsEnabled="{Binding CanImport}" Command="{Binding ImportCommand}" />
+            <Button Classes="ghost" Content="Cancel import" IsVisible="{Binding IsRunning}"
+                    Command="{Binding CancelImportCommand}" />
+            <Button Classes="accent" Content="Close" IsVisible="{Binding IsFinished}" Click="OnClose" />
         </StackPanel>
 
         <StackPanel Spacing="14">
@@ -21,26 +25,29 @@
                 <TextBlock Text="{Binding Summary}" Classes="muted" />
             </StackPanel>
 
-            <!-- What's inside -->
+            <!-- What's inside, and how far along each mod is -->
             <StackPanel Spacing="6">
                 <TextBlock Text="MODS IN THIS FILE" Classes="section" Margin="0" />
-                <Border Classes="card" Padding="12,8" MaxHeight="170">
+                <Border Classes="card" Padding="12,8" MaxHeight="200">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding Mods}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="x:String">
-                                    <TextBlock Text="{Binding}" FontSize="12" Margin="0,1" />
+                                <DataTemplate x:DataType="vm:ImportModRowViewModel">
+                                    <Grid ColumnDefinitions="22,*" Margin="0,1">
+                                        <TextBlock Text="{Binding Icon}" Foreground="{Binding IconBrush}" FontWeight="Bold" FontSize="12" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" />
+                                    </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
                 </Border>
-                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsEditing}"
                            Text="Mods are downloaded from Thunderstore at these versions. Settings files are copied from the file." />
             </StackPanel>
 
             <!-- Where it goes -->
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="8" IsVisible="{Binding IsEditing}">
                 <TextBlock Text="WHERE SHOULD IT GO?" Classes="section" Margin="0" />
 
                 <RadioButton GroupName="target" IsChecked="{Binding CreateNew}" Content="Create a new profile" />
@@ -56,6 +63,33 @@
                 <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}"
                            Foreground="{StaticResource Danger}" TextWrapping="Wrap" FontSize="12" Margin="28,0,0,0" />
             </StackPanel>
+
+            <!-- Progress while it works -->
+            <StackPanel Spacing="8" IsVisible="{Binding IsRunning}">
+                <TextBlock Text="IMPORTING" Classes="section" Margin="0" />
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" Foreground="{StaticResource Mint}" />
+                <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Large mods can take a minute. You can cancel at any time and nothing will be changed." />
+            </StackPanel>
+
+            <!-- How it went -->
+            <Border Classes="card" Padding="14,12" IsVisible="{Binding IsFinished}">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <TextBlock Text="{Binding ResultIcon}" Foreground="{Binding ResultBrush}" FontSize="18"
+                                   FontWeight="Bold" Width="28" VerticalAlignment="Top" />
+                        <TextBlock Grid.Column="1" Text="{Binding ResultTitle}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding ResultDetails}" IsVisible="{Binding HasDetails}" Margin="28,0,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{Binding}" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,2" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </DockPanel>
 </Window>

@@ -23,8 +23,11 @@ public interface IFileDialogs
     /// <summary>Asks which profile file to import, or returns null if cancelled.</summary>
     Task<string?> PickOpenPathAsync();
 
-    /// <summary>Shows the import options and returns the choice, or null if cancelled.</summary>
-    Task<ImportChoice?> ChooseImportAsync(ImportProfileViewModel model);
+    /// <summary>
+    /// Shows the import dialog, which asks what to do, runs the import and reports how it went. Returns once the
+    /// dialog is closed; the model says what happened.
+    /// </summary>
+    Task ShowImportAsync(ImportProfileViewModel model);
 }
 
 public sealed class AvaloniaFileDialogs : IFileDialogs
@@ -73,11 +76,10 @@ public sealed class AvaloniaFileDialogs : IFileDialogs
         await new ExportProfileWindow { DataContext = model }.ShowDialog(owner);
     }
 
-    public async Task<ImportChoice?> ChooseImportAsync(ImportProfileViewModel model)
+    public async Task ShowImportAsync(ImportProfileViewModel model)
     {
-        if (Owner is not { } owner) return null;
+        if (Owner is not { } owner) return;
 
-        var window = new ImportProfileWindow { DataContext = model };
-        return await window.ShowDialog<ImportChoice?>(owner);
+        await new ImportProfileWindow { DataContext = model }.ShowDialog(owner);
     }
 }

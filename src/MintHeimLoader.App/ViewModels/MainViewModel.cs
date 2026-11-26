@@ -321,44 +321,81 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var choice = await Dialogs.ChooseImportAsync(new ImportProfileViewModel(archive, Profiles.ToList(), SelectedProfileName));
-        if (choice is null) return;
-
         if (_catalog is null) { Status = "Wait for the Thunderstore catalog to finish loading, then import again."; return; }
 
+        var dialog = new ImportProfileViewModel(
+            archive, Profiles.ToList(), SelectedProfileName,
+            (choice, progress, ct) => RunImportAsync(path, archive, choice, progress, ct));
+        IsBusy = true;
+        try
+        {
+            await Dialogs.ShowImportAsync(dialog);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        Status = dialog.Attempt switch
+        {
+            { Result: { } result } => DescribeImport(result),
+            { Problem: { } problem } => problem,
+            { Cancelled: true } => "Import cancelled.",
+            _ => Status,
+        };
+    }
+
+    /// <summary>Does the import the dialog asked for, and brings the profile list and Valheim's link up to date afterwards.</summary>
+    private async Task<ImportAttempt> RunImportAsync(
+        string path, ProfileArchive archive, ImportChoice choice, IProgress<ImportProgress> progress, System.Threading.CancellationToken ct)
+    {
         // Replacing the profile that is linked into Valheim's folder: unlink it first, link the new one afterwards.
         var replacingActive = choice.Mode == ImportMode.Replace && choice.TargetName == ActiveProfileName;
         if (replacingActive)
         {
-            if (GameLocator.IsRunning()) { Status = "Close Valheim before replacing the active profile."; return; }
+            if (GameLocator.IsRunning()) return new ImportAttempt(null, "Close Valheim before replacing the active profile.");
             _activator?.Deactivate();
         }
 
-        ImportResult? result = null;
-        await RunBusyAsync($"Importing '{archive.Name}'…", async () =>
+        try
         {
-            result = await _importer.ImportAsync(
-                path, archive, choice.TargetName, choice.Mode, FetchForImportAsync,
-                new Progress<string>(message => Status = message));
-        });
+            var result = await _importer.ImportAsync(path, archive, choice.TargetName, choice.Mode, FetchForImportAsync, progress, ct);
 
-        if (replacingActive) ReactivateAfterImport(choice.TargetName);
+            if (replacingActive) ReactivateAfterImport(choice.TargetName);
+            ReloadProfileList();
+            if (result.Completed)
+            {
+                SelectedProfileName = choice.TargetName;
+                LoadProfile(choice.TargetName);
+            }
+            else
+            {
+                RefreshAll();
+            }
 
-        ReloadProfileList();
-        if (result is { Completed: true })
-        {
-            SelectedProfileName = choice.TargetName;
-            LoadProfile(choice.TargetName);
+            return new ImportAttempt(result);
         }
-        else
+        catch (OperationCanceledException)
         {
+            Restore();
+            return new ImportAttempt(null, Cancelled: true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or InvalidOperationException)
+        {
+            Restore();
+            return new ImportAttempt(null, "The import failed: " + ex.Message);
+        }
+
+        // Nothing was changed, so put back what was unlinked.
+        void Restore()
+        {
+            if (replacingActive) ReactivateAfterImport(choice.TargetName);
+            ReloadProfileList();
             RefreshAll();
         }
-
-        if (result is not null) Status = DescribeImport(result);
     }
 
-    private async Task<FetchedMod?> FetchForImportAsync(ArchivedMod mod, System.Threading.CancellationToken ct)
+    private async Task<FetchedMod?> FetchForImportAsync(ArchivedMod mod, IProgress<double> download, System.Threading.CancellationToken ct)
     {
         if (_catalog?.Find(mod.FullName) is not { } package) return null;
 
@@ -367,7 +404,7 @@ public partial class MainViewModel : ViewModelBase
         version ??= package.Latest;
 
         var zip = Path.Combine(AppPaths.DownloadsDirectory, $"{package.FullName}-{version.Version}.zip");
-        if (!File.Exists(zip)) await _client.DownloadAsync(version, zip, ct);
+        if (!File.Exists(zip)) await _client.DownloadAsync(version, zip, ct, download);
 
         return new FetchedMod(zip, version.Version.ToString());
     }

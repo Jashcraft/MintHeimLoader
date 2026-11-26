@@ -209,7 +209,8 @@ public sealed class ThunderstoreClient
     }
 
     /// <summary>Downloads a specific version's zip to <paramref name="destination"/>.</summary>
-    public async Task DownloadAsync(ModVersion version, string destination, CancellationToken ct = default)
+    public async Task DownloadAsync(
+        ModVersion version, string destination, CancellationToken ct = default, IProgress<double>? progress = null)
     {
         using var response = await _http
             .GetAsync(version.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -217,9 +218,20 @@ public sealed class ThunderstoreClient
 
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var temp = destination + ".tmp";
-        await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+        var total = response.Content.Headers.ContentLength;
+        var lastPercent = -1;
+        await using (var raw = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+        await using (var source = new CountingReadStream(raw, done =>
+                     {
+                         // Whole percents only: a big mod is thousands of chunks, and nobody sees finer steps.
+                         if (total is not > 0 || progress is null) return;
+                         var percent = (int)Math.Min(100, done * 100 / total.Value);
+                         if (percent == lastPercent) return;
+                         lastPercent = percent;
+                         progress.Report(percent / 100.0);
+                     }))
         await using (var target = File.Create(temp))
-            await source.CopyToAsync(target, ct).ConfigureAwait(false);
+            await source.CopyToAsync(target, 81920, ct).ConfigureAwait(false);
 
         File.Move(temp, destination, overwrite: true);
     }

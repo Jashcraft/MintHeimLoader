@@ -1,3 +1,4 @@
+using System.Threading;
 using MintHeimLoader.App.Services;
 using MintHeimLoader.App.ViewModels;
 using MintHeimLoader.Core.Profiles;
@@ -134,7 +135,7 @@ public class ImportProfileViewModelTests
 
         Assert.Equal("Friends pack", vm.ArchiveName);
         Assert.StartsWith("3 mods  ·  2 settings files  ·  exported 2026-11-", vm.Summary);
-        Assert.Equal(["Owner-Mod1 1.0.0", "Owner-Mod2 1.0.0  (disabled)", "Owner-Mod3 1.0.0"], vm.Mods);
+        Assert.Equal(["Owner-Mod1 1.0.0", "Owner-Mod2 1.0.0  (disabled)", "Owner-Mod3 1.0.0"], vm.Mods.Select(m => m.Text));
     }
 
     [Fact]
@@ -143,6 +144,206 @@ public class ImportProfileViewModelTests
         var archive = new ProfileArchive("Solo", default, [new ArchivedMod("A-B", "1.0.0", true, false)], ["a.cfg"], 1);
 
         Assert.Equal("1 mod  ·  1 settings file", new ImportProfileViewModel(archive, [], null).Summary);
+    }
+}
+
+public class ImportDialogRunTests
+{
+    private static ProfileArchive Archive(int mods = 3) => new(
+        "Friends pack", default,
+        Enumerable.Range(1, mods).Select(i => new ArchivedMod($"Owner-Mod{i}", "1.0.0", true, false)).ToList(), ["a.cfg", "b.cfg"], 10);
+
+    private static ImportProfileViewModel Make(ImportRunner? run, string? selected = "Modded") =>
+        new(Archive(), ["Default", "Modded"], selected, run);
+
+    private static ImportResult Done(string name = "Friends pack", int mods = 3, int files = 2, string[]? failed = null, string[]? notes = null) =>
+        new(true, name, mods, files, failed ?? [], notes ?? []);
+
+    private static async Task Eventually(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (!condition() && DateTime.UtcNow < until) await Task.Delay(10);
+        Assert.True(condition(), "Timed out waiting for the dialog to update.");
+    }
+
+    [Fact]
+    public async Task ASuccessfulImportEndsWithAReadyMessage()
+    {
+        ImportChoice? received = null;
+        var vm = Make((choice, _, _) => { received = choice; return Task.FromResult(new ImportAttempt(Done())); });
+
+        await vm.ImportCommand.ExecuteAsync(null);
+
+        Assert.Equal(new ImportChoice(ImportMode.CreateNew, "Friends pack"), received);
+        Assert.True(vm.IsFinished);
+        Assert.False(vm.IsRunning);
+        Assert.False(vm.IsEditing);
+        Assert.False(vm.CanImport);
+        Assert.Equal("✔", vm.ResultIcon);
+        Assert.Equal("'Friends pack' is ready: 3 mods and 2 settings files.", vm.ResultTitle);
+        Assert.Contains("click Activate selected profile", Assert.Single(vm.ResultDetails));
+        Assert.Equal(1, vm.Progress);
+    }
+
+    [Fact]
+    public async Task ProgressShowsTheCurrentModItsDownloadAndEachTick()
+    {
+        var release = new TaskCompletionSource();
+        IProgress<ImportProgress>? report = null;
+        var vm = Make((_, progress, _) => { report = progress; return release.Task.ContinueWith(_ => new ImportAttempt(Done())); });
+
+        var running = vm.ImportCommand.ExecuteAsync(null);
+        await Eventually(() => report is not null);
+        Assert.True(vm.IsRunning);
+        Assert.False(vm.IsEditing);
+
+        report!.Report(new ImportProgress("Installing Owner-Mod1 (1/3)…", 0.15, 0, ModImportState.Downloading, 0.5));
+        await Eventually(() => vm.ProgressText.EndsWith("50%"));
+        Assert.Equal("Installing Owner-Mod1 (1/3)… 50%", vm.ProgressText);
+        Assert.Equal(0.15, vm.Progress, 3);
+        Assert.Equal(ModImportState.Downloading, vm.Mods[0].State);
+        Assert.Equal(ModImportState.Waiting, vm.Mods[1].State);
+
+        report.Report(new ImportProgress("Installing Owner-Mod1 (1/3)…", 0.3, 0, ModImportState.Installed));
+        await Eventually(() => vm.Mods[0].State == ModImportState.Installed);
+        Assert.Equal("✔", vm.Mods[0].Icon);
+
+        // A download report that arrives late can't take the tick away again.
+        report.Report(new ImportProgress("Installing Owner-Mod1 (1/3)…", 0.25, 0, ModImportState.Downloading, 0.9));
+        report.Report(new ImportProgress("Installing Owner-Mod2 (2/3)…", 0.3, 1, ModImportState.Failed));
+        await Eventually(() => vm.Mods[1].State == ModImportState.Failed);
+        Assert.Equal(ModImportState.Installed, vm.Mods[0].State);
+
+        release.SetResult();
+        await running;
+        Assert.True(vm.IsFinished);
+    }
+
+    [Fact]
+    public async Task ImportingCannotBeStartedTwice()
+    {
+        var calls = 0;
+        var release = new TaskCompletionSource();
+        var vm = Make((_, _, _) => { calls++; return release.Task.ContinueWith(_ => new ImportAttempt(Done())); });
+
+        var running = vm.ImportCommand.ExecuteAsync(null);
+        Assert.False(vm.CanImport);
+        await vm.ImportCommand.ExecuteAsync(null);
+        release.SetResult();
+        await running;
+
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task CancellingStopsTheImportAndSaysNothingWasCreated()
+    {
+        var started = new TaskCompletionSource();
+        var vm = Make(async (_, _, ct) => { started.SetResult(); await Task.Delay(Timeout.Infinite, ct); return new ImportAttempt(null); });
+
+        var running = vm.ImportCommand.ExecuteAsync(null);
+        await started.Task;
+        vm.CancelImport();
+        await running;
+
+        Assert.True(vm.IsFinished);
+        Assert.Equal("!", vm.ResultIcon);
+        Assert.Equal("Import cancelled. No profile was created.", vm.ResultTitle);
+        Assert.True(vm.Attempt!.Cancelled);
+    }
+
+    [Fact]
+    public async Task CancellingAReplaceSaysTheProfileWasNotChanged()
+    {
+        var started = new TaskCompletionSource();
+        var vm = Make(async (_, _, ct) => { started.SetResult(); await Task.Delay(Timeout.Infinite, ct); return new ImportAttempt(null); });
+        vm.ReplaceExisting = true;
+
+        var running = vm.ImportCommand.ExecuteAsync(null);
+        await started.Task;
+        vm.CancelImport();
+        await running;
+
+        Assert.Equal("Import cancelled. 'Modded' was not changed.", vm.ResultTitle);
+    }
+
+    [Fact]
+    public async Task ACancellationThatEscapesTheRunnerIsStillACancellation()
+    {
+        var vm = Make((_, _, _) => throw new OperationCanceledException());
+
+        await vm.ImportCommand.ExecuteAsync(null);
+
+        Assert.True(vm.Attempt!.Cancelled);
+        Assert.Contains("cancelled", vm.ResultTitle);
+    }
+
+    [Fact]
+    public async Task AnAbortedReplaceIsAFailureThatListsWhatWentWrong()
+    {
+        var vm = Make((_, _, _) => Task.FromResult(new ImportAttempt(
+            new ImportResult(false, "Modded", 2, 0, ["Owner-Mod2 1.0.0: no longer on Thunderstore"], []))));
+        vm.ReplaceExisting = true;
+
+        await vm.ImportCommand.ExecuteAsync(null);
+
+        Assert.Equal("✖", vm.ResultIcon);
+        Assert.Equal("Nothing was changed. 'Modded' is exactly as it was, because 1 mod couldn't be installed.", vm.ResultTitle);
+        Assert.Equal(["Owner-Mod2 1.0.0: no longer on Thunderstore"], vm.ResultDetails);
+        Assert.True(vm.HasDetails);
+    }
+
+    [Fact]
+    public async Task ACreateThatLostSomeModsIsAWarningThatNamesThem()
+    {
+        var vm = Make((_, _, _) => Task.FromResult(new ImportAttempt(
+            Done(mods: 2, failed: ["Owner-Mod3 1.0.0: offline"], notes: ["Owner-Mod1 1.0.0 is gone from Thunderstore, so 1.1.0 was installed instead."]))));
+
+        await vm.ImportCommand.ExecuteAsync(null);
+
+        Assert.Equal("!", vm.ResultIcon);
+        Assert.Equal("'Friends pack' was created, but 1 mod couldn't be installed.", vm.ResultTitle);
+        Assert.Equal("Owner-Mod3 1.0.0: offline", vm.ResultDetails[0]);
+        Assert.Contains("1.1.0 was installed instead", vm.ResultDetails[1]);
+    }
+
+    [Fact]
+    public async Task AProblemThatStoppedTheImportIsShownAsAFailure()
+    {
+        var vm = Make((_, _, _) => Task.FromResult(new ImportAttempt(null, "Close Valheim before replacing the active profile.")));
+
+        await vm.ImportCommand.ExecuteAsync(null);
+
+        Assert.Equal("✖", vm.ResultIcon);
+        Assert.Equal("Close Valheim before replacing the active profile.", vm.ResultTitle);
+    }
+
+    [Fact]
+    public async Task AnInvalidChoiceNeverReachesTheRunner()
+    {
+        var calls = 0;
+        var vm = Make((_, _, _) => { calls++; return Task.FromResult(new ImportAttempt(Done())); });
+        vm.NewName = "Default"; // taken
+
+        await vm.ImportCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, calls);
+        Assert.True(vm.IsEditing);
+    }
+
+    [Fact]
+    public async Task UnfinishedDownloadsAreResetWhenTheImportEnds()
+    {
+        var vm = Make(async (_, progress, ct) =>
+        {
+            progress.Report(new ImportProgress("Installing Owner-Mod1 (1/3)…", 0.1, 0, ModImportState.Downloading, 0.2));
+            await Task.Delay(50, CancellationToken.None);
+            throw new OperationCanceledException();
+        });
+
+        await vm.ImportCommand.ExecuteAsync(null);
+
+        Assert.All(vm.Mods, m => Assert.NotEqual(ModImportState.Downloading, m.State));
     }
 }
 
@@ -285,7 +486,7 @@ internal sealed class FakeDialogs : IFileDialogs
 {
     public string? SavePath { get; set; }
     public string? OpenPath { get; set; }
-    public Func<ImportProfileViewModel, ImportChoice?> Choose { get; set; } = _ => null;
+
     public ImportProfileViewModel? Shown { get; private set; }
     public string? SuggestedName { get; private set; }
     public Func<ExportProfileViewModel, Task> DriveExport { get; set; } = _ => Task.CompletedTask;
@@ -305,10 +506,10 @@ internal sealed class FakeDialogs : IFileDialogs
 
     public Task<string?> PickOpenPathAsync() => Task.FromResult(OpenPath);
 
-    public Task<ImportChoice?> ChooseImportAsync(ImportProfileViewModel viewModel)
+    public Task ShowImportAsync(ImportProfileViewModel viewModel)
     {
         Shown = viewModel;
-        return Task.FromResult(Choose(viewModel));
+        return Task.CompletedTask;
     }
 }
 
@@ -548,31 +749,17 @@ public class ProfileExportImportFlowTests
     }
 
     [Fact]
-    public async Task CancellingTheImportDialogChangesNothing()
+    public async Task ImportAsksToWaitUntilTheCatalogHasLoadedAndShowsNoDialog()
     {
         using var flow = new Flow();
         var file = flow.OutputFile + ".mhprofile";
         ProfileArchiveFile.Export(flow.Store, flow.Store.Load("Source"), file);
         flow.Dialogs.OpenPath = file;
-
-        await flow.Vm.ImportProfileCommand.ExecuteAsync(null);
-
-        Assert.NotNull(flow.Dialogs.Shown);
-        Assert.Equal(["Source"], flow.Store.List());
-    }
-
-    [Fact]
-    public async Task ImportAsksToWaitUntilTheCatalogHasLoaded()
-    {
-        using var flow = new Flow();
-        var file = flow.OutputFile + ".mhprofile";
-        ProfileArchiveFile.Export(flow.Store, flow.Store.Load("Source"), file);
-        flow.Dialogs.OpenPath = file;
-        flow.Dialogs.Choose = vm => vm.TryBuildChoice();
 
         await flow.Vm.ImportProfileCommand.ExecuteAsync(null);
 
         Assert.Contains("Wait for the Thunderstore catalog", flow.Vm.Status);
+        Assert.Null(flow.Dialogs.Shown);
         Assert.Equal(["Source"], flow.Store.List());
     }
 }

@@ -314,6 +314,34 @@ public class UiSnapshotTests
             await WaitFor(() => false, 200);
             Assert.True(vm.CanImport);
             Capture(dialog, System.IO.Path.Combine(output, "14-import-replace.png"));
+            dialog.Close();
+
+            // The dialog stays open and shows progress while it imports, then says how it went.
+            var release = new TaskCompletionSource();
+            IProgress<ImportProgress>? report = null;
+            var running = new ImportProfileViewModel(archive, existing, "Modded", (_, progress, _) =>
+            {
+                report = progress;
+                return release.Task.ContinueWith(_ => new ImportAttempt(new ImportResult(true, "Boss run (2)", 3, 2, ["Advize-PlantEverything 1.21.4: no longer on Thunderstore"], [])));
+            });
+            var runWindow = new ImportProfileWindow { DataContext = running };
+            runWindow.Show();
+            var task = running.ImportCommand.ExecuteAsync(null);
+            await WaitFor(() => report is not null, 3000);
+            report!.Report(new ImportProgress("Installing denikson-BepInExPack_Valheim (1/4)…", 0.225, 0, ModImportState.Installed));
+            report.Report(new ImportProgress("Installing ValheimModding-Jotunn (2/4)…", 0.45, 1, ModImportState.Installed));
+            report.Report(new ImportProgress("Installing RandyKnapp-EpicLoot (3/4)…", 0.55, 2, ModImportState.Downloading, 0.42));
+            await WaitFor(() => running.Mods[2].State == ModImportState.Downloading, 3000);
+            await WaitFor(() => false, 300);
+            Capture(runWindow, System.IO.Path.Combine(output, "18-import-running.png"));
+
+            report.Report(new ImportProgress("Installing Advize-PlantEverything (4/4)…", 0.9, 3, ModImportState.Failed));
+            report.Report(new ImportProgress("Installing RandyKnapp-EpicLoot (3/4)…", 0.7, 2, ModImportState.Installed));
+            await WaitFor(() => running.Mods[3].State == ModImportState.Failed && running.Mods[2].State == ModImportState.Installed, 3000);
+            release.SetResult();
+            await task;
+            await WaitFor(() => false, 300);
+            Capture(runWindow, System.IO.Path.Combine(output, "19-import-done.png"));
 
             var fail = true;
             var export = new ExportProfileViewModel(existing, "Modded",

@@ -50,7 +50,7 @@ public class ProfileExportImportTests
         }
 
         /// <summary>Zips by mod name for the importer to "download".</summary>
-        public Func<ArchivedMod, CancellationToken, Task<FetchedMod?>> Fetch(
+        public ModFetcher Fetch(
             Dictionary<string, (string Zip, string Version)>? available = null)
         {
             available ??= new()
@@ -60,7 +60,7 @@ public class ProfileExportImportTests
                 ["Owner-Beta"] = (Dir.Zip("beta2.zip", ("Beta.dll", "b")), "2.1.0"),
             };
 
-            return (mod, _) => Task.FromResult(available.TryGetValue(mod.FullName, out var a) ? new FetchedMod(a.Zip, a.Version) : null);
+            return (mod, _, _) => Task.FromResult(available.TryGetValue(mod.FullName, out var a) ? new FetchedMod(a.Zip, a.Version) : null);
         }
 
         public void Dispose() => Dir.Dispose();
@@ -345,7 +345,7 @@ public class ProfileExportImportTests
         var file = scene.Export(scene.BuildSource());
 
         var result = await Importer(scene).ImportAsync(file, ProfileArchiveFile.Read(file), "Copy", ImportMode.CreateNew,
-            (mod, _) => mod.FullName == "Owner-Alpha" ? throw new HttpRequestException("offline") : scene.Fetch()(mod, default));
+            (mod, dl, _) => mod.FullName == "Owner-Alpha" ? throw new HttpRequestException("offline") : scene.Fetch()(mod, dl, default));
 
         Assert.Contains("offline", Assert.Single(result.Failed));
         Assert.True(result.Completed);
@@ -409,6 +409,54 @@ public class ProfileExportImportTests
         Assert.Equal(["Source"], scene.Store.List());
     }
 
+    private sealed class Reports : IProgress<ImportProgress>
+    {
+        public List<ImportProgress> Seen { get; } = [];
+        public void Report(ImportProgress value) => Seen.Add(value);
+    }
+
+    [Fact]
+    public async Task ImportReportsEachModAndHowFarAlongItIs()
+    {
+        using var scene = new Scene();
+        var file = scene.Export(scene.BuildSource());
+        var inner = scene.Fetch();
+        var reports = new Reports();
+
+        await Importer(scene).ImportAsync(file, ProfileArchiveFile.Read(file), "Copy", ImportMode.CreateNew,
+            (mod, download, ct) => { download.Report(0.5); return inner(mod, download, ct); }, reports);
+
+        // Three mods: each starts, shows its download, then finishes.
+        foreach (var index in new[] { 0, 1, 2 })
+        {
+            var forMod = reports.Seen.Where(r => r.ModIndex == index).ToList();
+            Assert.Equal(ModImportState.Downloading, forMod[0].State);
+            Assert.Contains(forMod, r => r.State == ModImportState.Downloading && r.ModFraction == 0.5);
+            Assert.Equal(ModImportState.Installed, forMod[^1].State);
+            Assert.Contains($"({index + 1}/3)", forMod[0].Message);
+        }
+
+        // Overall progress only moves forward, and ends complete.
+        Assert.Equal(reports.Seen.Select(r => r.Fraction).Order(), reports.Seen.Select(r => r.Fraction));
+        Assert.Equal(1, reports.Seen[^1].Fraction);
+        Assert.Contains(reports.Seen, r => r.Message == "Applying settings…");
+    }
+
+    [Fact]
+    public async Task ImportReportsAModThatCouldNotBeFetchedAsFailed()
+    {
+        using var scene = new Scene();
+        var file = scene.Export(scene.BuildSource());
+        var reports = new Reports();
+        var fetch = scene.Fetch(new() { [ModInstaller.LoaderPackage] = (scene.LoaderZip, "5.4.2360") }); // Alpha & Beta missing
+
+        await Importer(scene).ImportAsync(file, ProfileArchiveFile.Read(file), "Copy", ImportMode.CreateNew, fetch, reports);
+
+        Assert.Equal(ModImportState.Installed, reports.Seen.Last(r => r.ModIndex == 0).State);
+        Assert.Equal(ModImportState.Failed, reports.Seen.Last(r => r.ModIndex == 1).State);
+        Assert.Equal(ModImportState.Failed, reports.Seen.Last(r => r.ModIndex == 2).State);
+    }
+
     [Fact]
     public async Task CancellingCleansUpTheStagingProfile()
     {
@@ -418,7 +466,7 @@ public class ProfileExportImportTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             Importer(scene).ImportAsync(file, ProfileArchiveFile.Read(file), "Copy", ImportMode.CreateNew,
-                (mod, ct) => { cts.Cancel(); ct.ThrowIfCancellationRequested(); return scene.Fetch()(mod, ct); }, null, cts.Token));
+                (mod, dl, ct) => { cts.Cancel(); ct.ThrowIfCancellationRequested(); return scene.Fetch()(mod, dl, ct); }, null, cts.Token));
 
         Assert.Equal(["Source"], scene.Store.List());
         Assert.Empty(Directory.GetDirectories(System.IO.Path.Combine(scene.Dir.Path, "data", "profiles"), ".import-*"));
