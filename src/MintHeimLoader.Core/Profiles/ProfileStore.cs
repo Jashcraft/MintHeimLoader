@@ -11,6 +11,9 @@ public sealed class ProfileStore
     private const string ManifestFile = "profile.json";
     private const string OverlayDir = "overlay";
 
+    /// <summary>Folders with this prefix are imports still being built; they are never listed as profiles.</summary>
+    public const string StagingPrefix = ".import-";
+
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     private readonly string _profilesRoot;
@@ -21,7 +24,7 @@ public sealed class ProfileStore
         !Directory.Exists(_profilesRoot)
             ? []
             : Directory.EnumerateDirectories(_profilesRoot)
-                .Where(d => File.Exists(Path.Combine(d, ManifestFile)))
+                .Where(d => File.Exists(Path.Combine(d, ManifestFile)) && !Path.GetFileName(d)!.StartsWith(StagingPrefix))
                 .Select(d => Path.GetFileName(d)!)
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -59,6 +62,63 @@ public sealed class ProfileStore
         var temp = path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(manifest, Json));
         File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>Starts an empty profile that is invisible until <see cref="Promote"/> makes it real.</summary>
+    public ProfileManifest CreateStaging() => Create(StagingPrefix + Guid.NewGuid().ToString("N")[..10]);
+
+    /// <summary>
+    /// Turns a finished staging profile into <paramref name="finalName"/>. With <paramref name="replace"/> the existing
+    /// profile of that name is swapped out, and put back if the swap fails, so it is never left half-replaced.
+    /// </summary>
+    public void Promote(string staging, string finalName, bool replace)
+    {
+        if (finalName.StartsWith('.')) throw new ArgumentException("A profile name can't start with a dot.", nameof(finalName));
+
+        var from = DirectoryFor(staging);
+        var to = DirectoryFor(finalName);
+        if (!Directory.Exists(from)) throw new DirectoryNotFoundException(from);
+
+        string? backup = null;
+        if (Directory.Exists(to))
+        {
+            if (!replace) throw new InvalidOperationException($"A profile named '{finalName}' already exists.");
+            backup = to + ".replaced-" + Guid.NewGuid().ToString("N")[..8];
+            Directory.Move(to, backup);
+        }
+
+        try
+        {
+            Directory.Move(from, to);
+            var manifest = Load(finalName);
+            manifest.Name = finalName;
+            Save(manifest);
+        }
+        catch
+        {
+            if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
+            if (backup is not null) Directory.Move(backup, to);
+            throw;
+        }
+
+        if (backup is not null)
+        {
+            try { Directory.Delete(backup, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>Removes imports (and replaced-profile backups) left behind by a crash.</summary>
+    public void DiscardLeftovers()
+    {
+        if (!Directory.Exists(_profilesRoot)) return;
+
+        foreach (var dir in Directory.EnumerateDirectories(_profilesRoot))
+        {
+            var name = Path.GetFileName(dir);
+            if (!name.StartsWith(StagingPrefix) && !name.Contains(".replaced-")) continue;
+
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+        }
     }
 
     public ProfileManifest Clone(string source, string newName)

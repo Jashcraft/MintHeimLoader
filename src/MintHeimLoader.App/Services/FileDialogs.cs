@@ -1,0 +1,73 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform.Storage;
+using MintHeimLoader.App.ViewModels;
+using MintHeimLoader.App.Views;
+using MintHeimLoader.Core.Profiles;
+
+namespace MintHeimLoader.App.Services;
+
+/// <summary>The windows the profile export/import flow needs, behind an interface so the flow can be tested.</summary>
+public interface IFileDialogs
+{
+    /// <summary>Asks where to save an export, or returns null if cancelled.</summary>
+    Task<string?> PickSavePathAsync(string suggestedFileName);
+
+    /// <summary>Asks which profile file to import, or returns null if cancelled.</summary>
+    Task<string?> PickOpenPathAsync();
+
+    /// <summary>Shows the import options and returns the choice, or null if cancelled.</summary>
+    Task<ImportChoice?> ChooseImportAsync(ImportProfileViewModel model);
+}
+
+public sealed class AvaloniaFileDialogs : IFileDialogs
+{
+    private static readonly FilePickerFileType ProfileFiles = new("MintHeimLoader profile")
+    {
+        Patterns = [$"*{ProfileArchiveFile.Extension}"],
+    };
+
+    private static Window? Owner => (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+
+    public async Task<string?> PickSavePathAsync(string suggestedFileName)
+    {
+        if (Owner?.StorageProvider is not { } storage) return null;
+
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export profile",
+            SuggestedFileName = suggestedFileName,
+            DefaultExtension = ProfileArchiveFile.Extension.TrimStart('.'),
+            FileTypeChoices = [ProfileFiles],
+            ShowOverwritePrompt = true,
+        });
+
+        return file?.TryGetLocalPath();
+    }
+
+    public async Task<string?> PickOpenPathAsync()
+    {
+        if (Owner?.StorageProvider is not { } storage) return null;
+
+        IReadOnlyList<IStorageFile> files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import profile",
+            AllowMultiple = false,
+            FileTypeFilter = [ProfileFiles],
+        });
+
+        return files.Count == 0 ? null : files[0].TryGetLocalPath();
+    }
+
+    public async Task<ImportChoice?> ChooseImportAsync(ImportProfileViewModel model)
+    {
+        if (Owner is not { } owner) return null;
+
+        var window = new ImportProfileWindow { DataContext = model };
+        return await window.ShowDialog<ImportChoice?>(owner);
+    }
+}

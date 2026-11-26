@@ -19,6 +19,9 @@ public sealed class TempDir : IDisposable
     public string Zip(string name, params (string Entry, string Content)[] entries)
     {
         var path = System.IO.Path.Combine(Path, name);
+        // Several helpers may ask for the same name; keep each zip distinct instead of failing.
+        for (var n = 2; File.Exists(path); n++)
+            path = System.IO.Path.Combine(Path, $"{System.IO.Path.GetFileNameWithoutExtension(name)}-{n}{System.IO.Path.GetExtension(name)}");
         using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
         foreach (var (entry, content) in entries)
         {

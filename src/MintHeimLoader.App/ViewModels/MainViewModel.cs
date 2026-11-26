@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MintHeimLoader.App.Services;
 using MintHeimLoader.Core;
 using MintHeimLoader.Core.Diagnostics;
 using MintHeimLoader.Core.Game;
@@ -24,6 +25,7 @@ public partial class MainViewModel : ViewModelBase
 
     private readonly LaunchHistoryStore _history = new(Path.Combine(AppPaths.DataRoot, "launch-history.json"));
     private readonly ModInstaller _installer;
+    private readonly ProfileImporter _importer;
     private readonly ThunderstoreClient _client;
     private readonly string? _gameDirectory;
     private readonly ProfileActivator? _activator;
@@ -43,6 +45,7 @@ public partial class MainViewModel : ViewModelBase
             if (e.PropertyName == nameof(SetupViewModel.TabHeader)) OnPropertyChanged(nameof(SetupTabHeader));
         };
         _installer = new ModInstaller(_store);
+        _importer = new ProfileImporter(_store, _installer);
         _client = new ThunderstoreClient(new HttpClient(), AppPaths.CacheDirectory);
 
         _gameDirectory = GameLocator.FindValheim();
@@ -50,6 +53,9 @@ public partial class MainViewModel : ViewModelBase
 
         GameStatus = _gameDirectory ?? "Valheim not found. Install it through Steam first.";
     }
+
+    /// <summary>The file pickers and import dialog; replaced in tests.</summary>
+    public IFileDialogs Dialogs { get; set; } = new AvaloniaFileDialogs();
 
     public SetupViewModel Setup { get; }
     public string SetupTabHeader => Setup.TabHeader;
@@ -155,6 +161,7 @@ public partial class MainViewModel : ViewModelBase
     {
         try
         {
+            _store.DiscardLeftovers(); // an import that was interrupted by a crash
             if (_store.List().Count == 0) _store.Create("Default");
             ReloadProfileList();
 
@@ -257,6 +264,128 @@ public partial class MainViewModel : ViewModelBase
         ReloadProfileList();
         SelectedProfileName = Profiles.FirstOrDefault();
         Status = $"Deleted '{name}'.";
+    }
+
+    [RelayCommand]
+    private async Task ExportProfileAsync()
+    {
+        if (_profile is null) return;
+
+        var path = await Dialogs.PickSavePathAsync(_profile.Name + ProfileArchiveFile.Extension);
+        if (path is null) return;
+        if (!Path.HasExtension(path)) path += ProfileArchiveFile.Extension;
+
+        try
+        {
+            var summary = await Task.Run(() => ProfileArchiveFile.Export(_store, _profile, path));
+            Status = $"Exported '{_profile.Name}' ({summary.Mods} mods, {summary.ConfigFiles} settings files) to {path}. " +
+                     "Settings are saved exactly as they are, so remove any private values (server passwords, webhook links) before sharing.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = "Couldn't export: " + ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ImportProfileAsync()
+    {
+        if (IsBusy) return;
+
+        var path = await Dialogs.PickOpenPathAsync();
+        if (path is null) return;
+
+        ProfileArchive archive;
+        try
+        {
+            archive = ProfileArchiveFile.Read(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = ex.Message;
+            return;
+        }
+
+        var choice = await Dialogs.ChooseImportAsync(new ImportProfileViewModel(archive, Profiles.ToList(), SelectedProfileName));
+        if (choice is null) return;
+
+        if (_catalog is null) { Status = "Wait for the Thunderstore catalog to finish loading, then import again."; return; }
+
+        // Replacing the profile that is linked into Valheim's folder: unlink it first, link the new one afterwards.
+        var replacingActive = choice.Mode == ImportMode.Replace && choice.TargetName == ActiveProfileName;
+        if (replacingActive)
+        {
+            if (GameLocator.IsRunning()) { Status = "Close Valheim before replacing the active profile."; return; }
+            _activator?.Deactivate();
+        }
+
+        ImportResult? result = null;
+        await RunBusyAsync($"Importing '{archive.Name}'…", async () =>
+        {
+            result = await _importer.ImportAsync(
+                path, archive, choice.TargetName, choice.Mode, FetchForImportAsync,
+                new Progress<string>(message => Status = message));
+        });
+
+        if (replacingActive) ReactivateAfterImport(choice.TargetName);
+
+        ReloadProfileList();
+        if (result is { Completed: true })
+        {
+            SelectedProfileName = choice.TargetName;
+            LoadProfile(choice.TargetName);
+        }
+        else
+        {
+            RefreshAll();
+        }
+
+        if (result is not null) Status = DescribeImport(result);
+    }
+
+    private async Task<FetchedMod?> FetchForImportAsync(ArchivedMod mod, System.Threading.CancellationToken ct)
+    {
+        if (_catalog?.Find(mod.FullName) is not { } package) return null;
+
+        // The recorded version if Thunderstore still has it; otherwise the newest, which the importer reports.
+        var version = PackageVersion.TryParse(mod.Version, out var wanted) ? package.Find(wanted) : null;
+        version ??= package.Latest;
+
+        var zip = Path.Combine(AppPaths.DownloadsDirectory, $"{package.FullName}-{version.Version}.zip");
+        if (!File.Exists(zip)) await _client.DownloadAsync(version, zip, ct);
+
+        return new FetchedMod(zip, version.Version.ToString());
+    }
+
+    private void ReactivateAfterImport(string name)
+    {
+        if (_activator is null || !_store.Exists(name)) { ActiveProfileName = "none"; return; }
+
+        try
+        {
+            _activator.Activate(_store.OverlayPath(name));
+            ActiveProfileName = name;
+        }
+        catch (ProfileActivationException ex)
+        {
+            ActiveProfileName = "none";
+            Status = ex.Message;
+        }
+    }
+
+    private static string DescribeImport(ImportResult result)
+    {
+        static string Few(IReadOnlyList<string> items) =>
+            string.Join("; ", items.Take(3)) + (items.Count > 3 ? $"; and {items.Count - 3} more" : "");
+
+        if (!result.Completed)
+            return $"Nothing was changed: {result.Failed.Count} mod{(result.Failed.Count == 1 ? "" : "s")} couldn't be installed ({Few(result.Failed)}). " +
+                   "Try again later, or import it as a new profile.";
+
+        var text = $"Imported '{result.ProfileName}': {result.ModsInstalled} mods, {result.ConfigFiles} settings files.";
+        if (result.Failed.Count > 0) text += $" Couldn't install {result.Failed.Count}: {Few(result.Failed)}.";
+        if (result.Notes.Count > 0) text += $" {Few(result.Notes)}";
+        return text;
     }
 
     [RelayCommand]

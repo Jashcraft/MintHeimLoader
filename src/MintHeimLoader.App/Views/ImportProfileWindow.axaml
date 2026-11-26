@@ -1,0 +1,61 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MintHeimLoader.App.ViewModels"
+        x:Class="MintHeimLoader.App.Views.ImportProfileWindow"
+        x:DataType="vm:ImportProfileViewModel"
+        Title="Import profile"
+        Width="560" Height="680" MinWidth="460" MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource Bg}">
+    <DockPanel Margin="24,20,24,20">
+        <!-- Buttons -->
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,16,0,0">
+            <Button Classes="ghost" Content="Cancel" Click="OnCancel" />
+            <Button Classes="accent" Content="Import" IsEnabled="{Binding CanImport}" Click="OnImport" />
+        </StackPanel>
+
+        <StackPanel Spacing="14">
+            <StackPanel Spacing="2">
+                <TextBlock Text="Import profile" FontSize="22" FontWeight="Bold" />
+                <TextBlock Text="{Binding ArchiveName}" FontSize="15" Foreground="{StaticResource Mint}" />
+                <TextBlock Text="{Binding Summary}" Classes="muted" />
+            </StackPanel>
+
+            <!-- What's inside -->
+            <StackPanel Spacing="6">
+                <TextBlock Text="MODS IN THIS FILE" Classes="section" Margin="0" />
+                <Border Classes="card" Padding="12,8" MaxHeight="170">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding Mods}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <TextBlock Text="{Binding}" FontSize="12" Margin="0,1" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Mods are downloaded from Thunderstore at these versions. Settings files are copied from the file." />
+            </StackPanel>
+
+            <!-- Where it goes -->
+            <StackPanel Spacing="8">
+                <TextBlock Text="WHERE SHOULD IT GO?" Classes="section" Margin="0" />
+
+                <RadioButton GroupName="target" IsChecked="{Binding CreateNew}" Content="Create a new profile" />
+                <TextBox Text="{Binding NewName}" IsEnabled="{Binding CreateNew}" MaxLength="60"
+                         PlaceholderText="Profile name…" Margin="28,0,0,0" />
+
+                <RadioButton GroupName="target" IsChecked="{Binding ReplaceExisting}" Content="Replace an existing profile" Margin="0,6,0,0" />
+                <ComboBox ItemsSource="{Binding ExistingProfiles}" SelectedItem="{Binding SelectedExisting}"
+                          IsEnabled="{Binding ReplaceExisting}" HorizontalAlignment="Stretch" Margin="28,0,0,0" />
+                <TextBlock Text="{Binding ReplaceWarning}" IsVisible="{Binding ReplaceExisting}"
+                           Foreground="{StaticResource Warn}" TextWrapping="Wrap" FontSize="12" Margin="28,0,0,0" />
+
+                <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}"
+                           Foreground="{StaticResource Danger}" TextWrapping="Wrap" FontSize="12" Margin="28,0,0,0" />
+            </StackPanel>
+        </StackPanel>
+    </DockPanel>
+</Window>

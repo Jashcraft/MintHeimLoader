@@ -63,6 +63,14 @@
                             <Button Grid.Column="4" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                     Content="Delete" Command="{Binding DeleteProfileCommand}" />
                         </Grid>
+                        <Grid ColumnDefinitions="*,6,*">
+                            <Button Grid.Column="0" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="Export…" Command="{Binding ExportProfileCommand}"
+                                    ToolTip.Tip="Save the selected profile (mod list and settings) to a file you can share or back up" />
+                            <Button Grid.Column="2" Classes="ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="Import…" Command="{Binding ImportProfileCommand}"
+                                    ToolTip.Tip="Create a profile from an exported file, or replace an existing one with it" />
+                        </Grid>
                     </StackPanel>
                     <ListBox Classes="profiles" ItemsSource="{Binding Profiles}"
                              SelectedItem="{Binding SelectedProfileName}">

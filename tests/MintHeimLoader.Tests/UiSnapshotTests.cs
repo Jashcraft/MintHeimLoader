@@ -258,6 +258,55 @@ public class UiSnapshotTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task RendersImportDialogAndSidebar()
+    {
+        if (Output is null) return;
+        var output = Output;
+
+        using var dir = new TempDir();
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", dir.Path);
+
+        var archive = new ProfileArchive(
+            "Boss run",
+            DateTimeOffset.Now.AddDays(-2),
+            [
+                new("denikson-BepInExPack_Valheim", "5.4.2360", true, true),
+                new("ValheimModding-Jotunn", "2.30.2", true, true),
+                new("RandyKnapp-EpicLoot", "0.15.6", true, false),
+                new("Advize-PlantEverything", "1.21.4", false, false),
+            ],
+            ["randyknapp.mods.epicloot.cfg", "advize.PlantEverything.cfg"], 4096);
+        string[] existing = ["Default", "Modded", "Boss run"];
+
+        await HeadlessApp.Session.Value.Dispatch<bool>(async () =>
+        {
+            Directory.CreateDirectory(output);
+
+            var main = new MainWindow { DataContext = new MainViewModel(), Width = 1180, Height = 740 };
+            main.Show();
+            await WaitFor(() => false, 500);
+            Capture(main, System.IO.Path.Combine(output, "11-sidebar-export-import.png"));
+
+            var vm = new ImportProfileViewModel(archive, existing, "Modded");
+            var dialog = new ImportProfileWindow { DataContext = vm };
+            dialog.Show();
+            await WaitFor(() => false, 300);
+            Capture(dialog, System.IO.Path.Combine(output, "12-import-new.png"));
+
+            vm.NewName = "Default"; // taken
+            await WaitFor(() => false, 200);
+            Assert.False(vm.CanImport);
+            Capture(dialog, System.IO.Path.Combine(output, "13-import-name-taken.png"));
+
+            vm.ReplaceExisting = true;
+            await WaitFor(() => false, 200);
+            Assert.True(vm.CanImport);
+            Capture(dialog, System.IO.Path.Combine(output, "14-import-replace.png"));
+            return true;
+        }, CancellationToken.None);
+    }
+
     private static async Task WaitFor(Func<bool> condition, int timeoutMs = 20000)
     {
         var until = DateTime.UtcNow.AddMilliseconds(timeoutMs);
