@@ -146,6 +146,140 @@ public class ImportProfileViewModelTests
     }
 }
 
+public class ExportProfileViewModelTests
+{
+    private static readonly ExportSummary Summary = new(5, 2, 0);
+
+    private static ExportProfileViewModel Make(
+        Func<string, string, ExportSummary>? export = null, Func<string, Task<string?>>? pick = null,
+        string? selected = "Modded") =>
+        new(["Default", "Modded"], selected, export ?? ((_, _) => Summary), pick ?? (_ => Task.FromResult<string?>(null)));
+
+    [Fact]
+    public void OpensOnTheSelectedProfileOrTheFirstWhenThatIsGone()
+    {
+        Assert.Equal("Modded", Make(selected: "Modded").SelectedProfile);
+        Assert.Equal("Default", Make(selected: "Deleted").SelectedProfile);
+        Assert.Equal("Default", Make(selected: null).SelectedProfile);
+    }
+
+    [Fact]
+    public void CannotExportUntilALocationIsChosen()
+    {
+        var vm = Make();
+
+        Assert.False(vm.CanExport);
+        vm.Location = "/x/a.mhprofile";
+        Assert.True(vm.CanExport);
+    }
+
+    [Fact]
+    public async Task BrowseSuggestsTheProfilesNameAndAddsTheExtension()
+    {
+        string? suggested = null;
+        var vm = Make(pick: name => { suggested = name; return Task.FromResult<string?>("/x/chosen"); });
+
+        await vm.BrowseCommand.ExecuteAsync(null);
+
+        Assert.Equal("Modded.mhprofile", suggested);
+        Assert.Equal("/x/chosen.mhprofile", vm.Location);
+    }
+
+    [Fact]
+    public async Task CancellingBrowseKeepsTheCurrentLocation()
+    {
+        var vm = Make();
+        vm.Location = "/x/keep.mhprofile";
+
+        await vm.BrowseCommand.ExecuteAsync(null);
+
+        Assert.Equal("/x/keep.mhprofile", vm.Location);
+    }
+
+    [Fact]
+    public void ChoosingADifferentProfileClearsALocationChosenForTheOldOne()
+    {
+        var vm = Make();
+        vm.Location = "/x/Modded.mhprofile";
+
+        vm.SelectedProfile = "Default";
+
+        Assert.Equal("", vm.Location);
+        Assert.False(vm.CanExport);
+    }
+
+    [Fact]
+    public async Task ASuccessfulExportSaysSoAndLocksTheDialogToClosing()
+    {
+        (string Profile, string Path)? called = null;
+        var vm = Make(export: (p, path) => { called = (p, path); return Summary; });
+        vm.Location = "/x/Modded.mhprofile";
+
+        await vm.ExportCommand.ExecuteAsync(null);
+
+        Assert.Equal(("Modded", "/x/Modded.mhprofile"), called);
+        Assert.True(vm.Succeeded);
+        Assert.True(vm.HasResult);
+        Assert.False(vm.Failed);
+        Assert.Equal("Exported 'Modded': 5 mods and 2 settings files.", vm.Result);
+        Assert.Equal("✔", vm.ResultIcon);
+        Assert.Equal("Close", vm.CloseLabel);
+        Assert.False(vm.CanExport); // can't export twice by accident
+        Assert.False(vm.CanChange);
+        Assert.Equal(new ExportOutcome("Modded", "/x/Modded.mhprofile", Summary), vm.Outcome);
+        Assert.Equal("/x", vm.SavedFolder);
+        Assert.Contains("private", vm.PrivacyNote);
+    }
+
+    [Fact]
+    public async Task AFailedExportSaysWhyAndLetsTheUserTryAgain()
+    {
+        var fail = true;
+        var vm = Make(export: (_, _) => fail ? throw new IOException("Disk full") : Summary);
+        vm.Location = "/x/Modded.mhprofile";
+
+        await vm.ExportCommand.ExecuteAsync(null);
+
+        Assert.True(vm.Failed);
+        Assert.False(vm.Succeeded);
+        Assert.Equal("Couldn't export: Disk full", vm.Result);
+        Assert.Equal("✖", vm.ResultIcon);
+        Assert.Equal("Cancel", vm.CloseLabel);
+        Assert.Null(vm.Outcome);
+        Assert.True(vm.CanExport);
+
+        fail = false;
+        await vm.ExportCommand.ExecuteAsync(null);
+
+        Assert.True(vm.Succeeded);
+        Assert.Equal("Exported 'Modded': 5 mods and 2 settings files.", vm.Result);
+    }
+
+    [Fact]
+    public async Task APermissionErrorIsReportedToo()
+    {
+        var vm = Make(export: (_, _) => throw new UnauthorizedAccessException("Access to the path is denied."));
+        vm.Location = "/root/x.mhprofile";
+
+        await vm.ExportCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("Couldn't export:", vm.Result);
+    }
+
+    [Fact]
+    public async Task PickingANewLocationClearsAnOldFailureMessage()
+    {
+        var vm = Make(export: (_, _) => throw new IOException("nope"), pick: _ => Task.FromResult<string?>("/y/z.mhprofile"));
+        vm.Location = "/x/a.mhprofile";
+        await vm.ExportCommand.ExecuteAsync(null);
+        Assert.True(vm.HasResult);
+
+        await vm.BrowseCommand.ExecuteAsync(null);
+
+        Assert.False(vm.HasResult);
+    }
+}
+
 /// <summary>Stands in for the file pickers and the import dialog.</summary>
 internal sealed class FakeDialogs : IFileDialogs
 {
@@ -154,6 +288,14 @@ internal sealed class FakeDialogs : IFileDialogs
     public Func<ImportProfileViewModel, ImportChoice?> Choose { get; set; } = _ => null;
     public ImportProfileViewModel? Shown { get; private set; }
     public string? SuggestedName { get; private set; }
+    public Func<ExportProfileViewModel, Task> DriveExport { get; set; } = _ => Task.CompletedTask;
+    public ExportProfileViewModel? ExportShown { get; private set; }
+
+    public Task ShowExportAsync(ExportProfileViewModel viewModel)
+    {
+        ExportShown = viewModel;
+        return DriveExport(viewModel);
+    }
 
     public Task<string?> PickSavePathAsync(string suggestedName)
     {
@@ -203,6 +345,7 @@ public class ProfileExportImportFlowTests
             Store.Save(profile);
 
             Vm = new MainViewModel { Dialogs = Dialogs };
+            foreach (var name in Store.List()) Vm.Profiles.Add(name); // the app fills this at startup
         }
 
         public string OutputFile => System.IO.Path.Combine(Dir.Path, "out");
@@ -215,11 +358,27 @@ public class ProfileExportImportFlowTests
     }
 
     [Fact]
-    public async Task ExportWritesTheSelectedProfileAndAddsTheExtension()
+    public async Task ExportDialogOpensOnTheSelectedProfileWithAllProfilesToChooseFrom()
     {
         using var flow = new Flow();
         flow.Vm.SelectedProfileName = "Source";
+
+        await flow.Vm.ExportProfileCommand.ExecuteAsync(null);
+
+        Assert.Equal("Source", flow.Dialogs.ExportShown!.SelectedProfile);
+        Assert.Equal(["Source"], flow.Dialogs.ExportShown.Profiles);
+    }
+
+    [Fact]
+    public async Task ExportThroughTheDialogWritesTheChosenProfileAndReportsInTheStatusBar()
+    {
+        using var flow = new Flow();
         flow.Dialogs.SavePath = flow.OutputFile; // no extension typed
+        flow.Dialogs.DriveExport = async dialog =>
+        {
+            await dialog.BrowseCommand.ExecuteAsync(null);
+            await dialog.ExportCommand.ExecuteAsync(null);
+        };
 
         await flow.Vm.ExportProfileCommand.ExecuteAsync(null);
 
@@ -229,32 +388,18 @@ public class ProfileExportImportFlowTests
         Assert.Equal(["Owner-Alpha"], archive.Mods.Select(m => m.FullName));
         Assert.Equal(["owner.alpha.cfg"], archive.ConfigFiles);
         Assert.Contains("Exported 'Source' (1 mods, 1 settings files)", flow.Vm.Status);
-        Assert.Contains("private", flow.Vm.Status);
     }
 
     [Fact]
-    public async Task CancellingTheSaveDialogExportsNothing()
+    public async Task ClosingTheExportDialogWithoutExportingLeavesTheStatusAlone()
     {
         using var flow = new Flow();
-        flow.Vm.SelectedProfileName = "Source";
         var before = flow.Vm.Status;
 
         await flow.Vm.ExportProfileCommand.ExecuteAsync(null);
 
         Assert.Equal(before, flow.Vm.Status);
         Assert.Empty(Directory.GetFiles(flow.Dir.Path, "*.mhprofile"));
-    }
-
-    [Fact]
-    public async Task ExportToAnUnwritableFolderReportsInsteadOfCrashing()
-    {
-        using var flow = new Flow();
-        flow.Vm.SelectedProfileName = "Source";
-        flow.Dialogs.SavePath = System.IO.Path.Combine(flow.Dir.Path, "missing-folder", "x.mhprofile");
-
-        await flow.Vm.ExportProfileCommand.ExecuteAsync(null);
-
-        Assert.StartsWith("Couldn't export:", flow.Vm.Status);
     }
 
     [Fact]

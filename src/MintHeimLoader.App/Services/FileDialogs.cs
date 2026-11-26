@@ -17,6 +17,9 @@ public interface IFileDialogs
     /// <summary>Asks where to save an export, or returns null if cancelled.</summary>
     Task<string?> PickSavePathAsync(string suggestedFileName);
 
+    /// <summary>Shows the export dialog and returns once it is closed; the model says what, if anything, was exported.</summary>
+    Task ShowExportAsync(ExportProfileViewModel model);
+
     /// <summary>Asks which profile file to import, or returns null if cancelled.</summary>
     Task<string?> PickOpenPathAsync();
 
@@ -61,6 +64,13 @@ public sealed class AvaloniaFileDialogs : IFileDialogs
         });
 
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
+    }
+
+    public async Task ShowExportAsync(ExportProfileViewModel model)
+    {
+        if (Owner is not { } owner) return;
+
+        await new ExportProfileWindow { DataContext = model }.ShowDialog(owner);
     }
 
     public async Task<ImportChoice?> ChooseImportAsync(ImportProfileViewModel model)

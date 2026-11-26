@@ -269,22 +269,15 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task ExportProfileAsync()
     {
-        if (_profile is null) return;
+        var dialog = new ExportProfileViewModel(
+            Profiles.ToList(), SelectedProfileName,
+            (name, path) => ProfileArchiveFile.Export(_store, _store.Load(name), path),
+            Dialogs.PickSavePathAsync);
 
-        var path = await Dialogs.PickSavePathAsync(_profile.Name + ProfileArchiveFile.Extension);
-        if (path is null) return;
-        if (!Path.HasExtension(path)) path += ProfileArchiveFile.Extension;
+        await Dialogs.ShowExportAsync(dialog);
 
-        try
-        {
-            var summary = await Task.Run(() => ProfileArchiveFile.Export(_store, _profile, path));
-            Status = $"Exported '{_profile.Name}' ({summary.Mods} mods, {summary.ConfigFiles} settings files) to {path}. " +
-                     "Settings are saved exactly as they are, so remove any private values (server passwords, webhook links) before sharing.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Status = "Couldn't export: " + ex.Message;
-        }
+        if (dialog.Outcome is { } done)
+            Status = $"Exported '{done.ProfileName}' ({done.Summary.Mods} mods, {done.Summary.ConfigFiles} settings files) to {done.Path}.";
     }
 
     [RelayCommand]

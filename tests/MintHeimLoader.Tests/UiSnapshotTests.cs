@@ -303,6 +303,25 @@ public class UiSnapshotTests
             await WaitFor(() => false, 200);
             Assert.True(vm.CanImport);
             Capture(dialog, System.IO.Path.Combine(output, "14-import-replace.png"));
+
+            var fail = true;
+            var export = new ExportProfileViewModel(existing, "Modded",
+                (_, _) => fail ? throw new IOException("No space left on device") : new ExportSummary(12, 5, 1),
+                _ => Task.FromResult<string?>("/home/jackal/Documents/Modded.mhprofile"));
+            var exportWindow = new ExportProfileWindow { DataContext = export };
+            exportWindow.Show();
+            await WaitFor(() => false, 300);
+            Capture(exportWindow, System.IO.Path.Combine(output, "15-export-empty.png"));
+
+            await export.BrowseCommand.ExecuteAsync(null);
+            await export.ExportCommand.ExecuteAsync(null);
+            await WaitFor(() => false, 200);
+            Capture(exportWindow, System.IO.Path.Combine(output, "16-export-failed.png"));
+
+            fail = false;
+            await export.ExportCommand.ExecuteAsync(null);
+            await WaitFor(() => false, 200);
+            Capture(exportWindow, System.IO.Path.Combine(output, "17-export-done.png"));
             return true;
         }, CancellationToken.None);
     }
