@@ -295,6 +295,8 @@ public class UiSnapshotTests
             Capture(main, System.IO.Path.Combine(output, "11-sidebar-export-import.png"));
 
             var mainVm = (MainViewModel)main.DataContext!;
+            foreach (var name in existing) mainVm.Profiles.Add(name);
+            mainVm.ActiveProfileName = "Modded";
             mainVm.Notice = "Can't delete 'Modded' because it's the active profile. Select another profile and click Activate (or click Deactivate), then delete it.";
             await WaitFor(() => false, 200);
             Capture(main, System.IO.Path.Combine(output, "11b-sidebar-notice.png"));

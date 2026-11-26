@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:MintHeimLoader.App.ViewModels"
         xmlns:controls="using:MintHeimLoader.App.Controls"
+        xmlns:conv="using:MintHeimLoader.App.Converters"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="700"
@@ -80,7 +81,19 @@
                              SelectedItem="{Binding SelectedProfileName}">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="x:String">
-                                <TextBlock Text="{Binding}" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                                    <!-- A star on the profile that is linked into Valheim right now -->
+                                    <TextBlock Grid.Column="1" Text="★" Foreground="{StaticResource Mint}" Margin="8,0,0,0"
+                                               ToolTip.Tip="Active in Valheim">
+                                        <TextBlock.IsVisible>
+                                            <MultiBinding Converter="{x:Static conv:ActiveProfileConverter.Instance}">
+                                                <Binding Path="." />
+                                                <Binding Path="$parent[ListBox].((vm:MainViewModel)DataContext).ActiveProfileName" />
+                                            </MultiBinding>
+                                        </TextBlock.IsVisible>
+                                    </TextBlock>
+                                </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
