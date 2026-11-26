@@ -502,6 +502,8 @@
 
                                         <!-- Where things are kept, for troubleshooting -->
                                         <TextBlock Text="FILES AND FOLDERS" Classes="section" Margin="0,8,0,0" />
+                                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsPortable}"
+                                                   Text="Portable mode: everything is kept in the data folder next to the program, so you can move or delete the whole folder as one." />
                                         <Border Classes="card" Padding="14,10">
                                             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,12,Auto" RowSpacing="0">
                                                 <StackPanel Spacing="1">

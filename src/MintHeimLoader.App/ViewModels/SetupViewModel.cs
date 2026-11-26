@@ -114,6 +114,9 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty] private string _downloadsSummary = "";
     [ObservableProperty] private string _profilesSummary = "";
 
+    /// <summary>True when the app keeps its data beside itself rather than in the home folder.</summary>
+    public bool IsPortable => AppPaths.IsPortable;
+
     public string DownloadsFolder => AppPaths.DownloadsDirectory;
     public string ProfilesFolder => ProfileStore.ProfilesFolder(AppPaths.DataRoot);
 
