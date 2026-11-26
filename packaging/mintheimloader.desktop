@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MintHeimLoader
+GenericName=Valheim Mod Manager
+Comment=Manage Valheim mod profiles and load order
+Exec=@EXEC@
+Icon=mintheimloader
+Terminal=false
+Categories=Game;Utility;
+Keywords=Valheim;mods;BepInEx;Thunderstore;
+StartupWMClass=@WMCLASS@
