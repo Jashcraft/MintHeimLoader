@@ -18,7 +18,10 @@ public sealed class ProfileStore
 
     private readonly string _profilesRoot;
 
-    public ProfileStore(string dataRoot) => _profilesRoot = Path.Combine(dataRoot, "profiles");
+    public ProfileStore(string dataRoot) => _profilesRoot = ProfilesFolder(dataRoot);
+
+    /// <summary>The folder that holds every profile, under the app's data folder.</summary>
+    public static string ProfilesFolder(string dataRoot) => Path.Combine(dataRoot, "profiles");
 
     public IReadOnlyList<string> List() =>
         !Directory.Exists(_profilesRoot)

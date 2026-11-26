@@ -10,7 +10,9 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MintHeimLoader.App.Services;
+using MintHeimLoader.Core;
 using MintHeimLoader.Core.Diagnostics;
+using MintHeimLoader.Core.Profiles;
 
 namespace MintHeimLoader.App.ViewModels;
 
@@ -109,6 +111,11 @@ public partial class SetupViewModel : ViewModelBase
     [ObservableProperty] private string? _hangReportPath;
     [ObservableProperty] private string _hangReportSummary = "";
     [ObservableProperty] private int _issueCount;
+    [ObservableProperty] private string _downloadsSummary = "";
+    [ObservableProperty] private string _profilesSummary = "";
+
+    public string DownloadsFolder => AppPaths.DownloadsDirectory;
+    public string ProfilesFolder => ProfileStore.ProfilesFolder(AppPaths.DataRoot);
 
     public bool HasProblems => Problems.Count > 0;
     public bool HasPlugins => Plugins.Count > 0;
@@ -148,8 +155,31 @@ public partial class SetupViewModel : ViewModelBase
             : $"Latest report, {BepInExLog.FormatTime(report.Taken)}. {report.Verdict}";
     }
 
+    /// <summary>"13 files, 315 MB", "empty", or "not created yet" for a folder, to show next to its Open button.</summary>
+    public static string DescribeFolder(string path, SearchOption search = SearchOption.AllDirectories)
+    {
+        try
+        {
+            if (!Directory.Exists(path)) return "not created yet";
+
+            var files = Directory.EnumerateFiles(path, "*", search).Select(f => new FileInfo(f).Length).ToList();
+            if (files.Count == 0) return "empty";
+
+            var megabytes = files.Sum() / 1_048_576.0;
+            var size = megabytes >= 10 ? $"{megabytes:0} MB" : megabytes >= 0.1 ? $"{megabytes:0.#} MB" : "under 1 MB";
+            return $"{files.Count} file{(files.Count == 1 ? "" : "s")}, {size}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "unreadable";
+        }
+    }
+
     public void Apply(SetupReport report)
     {
+        DownloadsSummary = DescribeFolder(DownloadsFolder, SearchOption.TopDirectoryOnly);
+        ProfilesSummary = DescribeFolder(ProfilesFolder);
+
         Checks.Clear();
         Mods.Clear();
         Plugins.Clear();
@@ -226,6 +256,24 @@ public partial class SetupViewModel : ViewModelBase
     private void OpenHangReport()
     {
         if (HangReportPath is not null) LinkOpener.OpenPath(HangReportPath);
+    }
+
+    [RelayCommand] private void OpenDownloadsFolder() => OpenFolder(DownloadsFolder);
+
+    [RelayCommand] private void OpenProfilesFolder() => OpenFolder(ProfilesFolder);
+
+    /// <summary>A folder that hasn't been needed yet is created so the button always has somewhere to go.</summary>
+    private static void OpenFolder(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            LinkOpener.OpenPath(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Nothing sensible to show; the button simply does nothing.
+        }
     }
 
     [RelayCommand]

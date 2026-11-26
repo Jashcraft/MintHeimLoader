@@ -483,6 +483,36 @@
                                             </ItemsControl>
                                         </StackPanel>
 
+                                        <!-- Where things are kept, for troubleshooting -->
+                                        <TextBlock Text="FILES AND FOLDERS" Classes="section" Margin="0,8,0,0" />
+                                        <Border Classes="card" Padding="14,10">
+                                            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,12,Auto" RowSpacing="0">
+                                                <StackPanel Spacing="1">
+                                                    <TextBlock FontWeight="SemiBold">
+                                                        <Run Text="Downloaded mods" />
+                                                        <Run Text="{Binding DownloadsSummary, StringFormat='  ·  {0}'}" Foreground="{StaticResource TextMuted}" />
+                                                    </TextBlock>
+                                                    <SelectableTextBlock Text="{Binding DownloadsFolder}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                                               Text="The original mod zips from Thunderstore. Safe to delete: your profiles keep their own copy, and a mod is downloaded again the next time it's needed." />
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Classes="ghost" Content="Open folder" VerticalAlignment="Top"
+                                                        Margin="12,0,0,0" Command="{Binding OpenDownloadsFolderCommand}" />
+
+                                                <StackPanel Grid.Row="2" Spacing="1">
+                                                    <TextBlock FontWeight="SemiBold">
+                                                        <Run Text="Profiles" />
+                                                        <Run Text="{Binding ProfilesSummary, StringFormat='  ·  {0}'}" Foreground="{StaticResource TextMuted}" />
+                                                    </TextBlock>
+                                                    <SelectableTextBlock Text="{Binding ProfilesFolder}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
+                                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                                               Text="The installed mods and settings of each profile. Deleting a profile's folder removes that profile." />
+                                                </StackPanel>
+                                                <Button Grid.Row="2" Grid.Column="1" Classes="ghost" Content="Open folder" VerticalAlignment="Top"
+                                                        Margin="12,0,0,0" Command="{Binding OpenProfilesFolderCommand}" />
+                                            </Grid>
+                                        </Border>
+
                                         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
                                                    Text="Tip: BepInEx doesn't draw anything on Valheim's main menu or open a console. The plugin list above, read straight from BepInEx's own log, is how you can tell a mod really loaded." />
                                     </StackPanel>

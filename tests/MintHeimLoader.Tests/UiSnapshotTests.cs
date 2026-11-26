@@ -251,6 +251,12 @@ public class UiSnapshotTests
             window.Height = 1300;
             await WaitFor(() => false, 300);
             Assert.Equal(CheckState.Warning, stalled.Checks[4].State);
+            Capture(window, System.IO.Path.Combine(output, "9a-setup-top.png"));
+            var scroll = window.GetVisualDescendants().OfType<ScrollViewer>().Last();
+            scroll.Offset = new Vector(0, 100000);
+            await WaitFor(() => false, 200);
+            Capture(window, System.IO.Path.Combine(output, "9b-setup-folders.png"));
+            scroll.Offset = default;
             Assert.Equal(["Advize-PlantEverything"], stalled.Checks[4].DisableMods);
             Assert.Contains("PlantEverything", stalled.Checks[4].Detail);
             Capture(window, System.IO.Path.Combine(output, "9-setup-stalled.png"));
