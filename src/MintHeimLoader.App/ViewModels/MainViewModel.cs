@@ -162,6 +162,7 @@ public partial class MainViewModel : ViewModelBase
         LoadProfile(value);
     }
     partial void OnSearchTextChanged(string value) => ResetBrowse();
+    partial void OnNewProfileNameChanged(string value) => Notice = "";
 
     // ---- startup -------------------------------------------------------------------------------
 
@@ -221,7 +222,7 @@ public partial class MainViewModel : ViewModelBase
     private void CreateProfile()
     {
         var name = NewProfileName.Trim();
-        if (name.Length == 0) return;
+        if (name.Length == 0) { Refuse("Type a name for the new profile in the \"Profile name\" box above, then click New."); return; }
 
         try
         {
@@ -233,7 +234,7 @@ public partial class MainViewModel : ViewModelBase
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            Status = ex.Message;
+            Refuse(ex.Message);
         }
     }
 
@@ -243,7 +244,7 @@ public partial class MainViewModel : ViewModelBase
         if (_profile is null) return;
 
         var name = NewProfileName.Trim();
-        if (name.Length == 0) { Status = "Type a name for the copy in the box above first."; return; }
+        if (name.Length == 0) { Refuse("Type a name for the copy in the \"Profile name\" box above, then click Copy."); return; }
 
         try
         {
@@ -255,7 +256,7 @@ public partial class MainViewModel : ViewModelBase
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            Status = ex.Message;
+            Refuse(ex.Message);
         }
     }
 

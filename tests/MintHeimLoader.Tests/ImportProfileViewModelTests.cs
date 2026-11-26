@@ -464,6 +464,63 @@ public class ProfileExportImportFlowTests
         Assert.Equal("Deleted 'Other'.", flow.Vm.Status);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void NewWithNoNameAsksForOne(string typed)
+    {
+        using var flow = new Flow();
+        flow.Vm.NewProfileName = typed;
+
+        flow.Vm.CreateProfileCommand.Execute(null);
+
+        Assert.True(flow.Vm.HasNotice);
+        Assert.Contains("Type a name for the new profile", flow.Vm.Notice);
+        Assert.Equal(flow.Vm.Notice, flow.Vm.Status);
+        Assert.Equal(["Source"], flow.Store.List());
+    }
+
+    [Fact]
+    public void TypingANameClearsTheNoticeAndNewThenWorks()
+    {
+        using var flow = new Flow();
+        flow.Vm.CreateProfileCommand.Execute(null);
+        Assert.True(flow.Vm.HasNotice);
+
+        flow.Vm.NewProfileName = "Fresh";
+        Assert.False(flow.Vm.HasNotice);
+
+        flow.Vm.CreateProfileCommand.Execute(null);
+
+        Assert.Contains("Fresh", flow.Store.List());
+        Assert.False(flow.Vm.HasNotice);
+        Assert.Equal("Created profile 'Fresh'.", flow.Vm.Status);
+    }
+
+    [Fact]
+    public void NewWithATakenNameExplainsInTheNotice()
+    {
+        using var flow = new Flow();
+        flow.Vm.NewProfileName = "Source";
+
+        flow.Vm.CreateProfileCommand.Execute(null);
+
+        Assert.True(flow.Vm.HasNotice);
+        Assert.Contains("Source", flow.Vm.Notice);
+    }
+
+    [Fact]
+    public void CopyWithNoNameAsksForOne()
+    {
+        using var flow = new Flow();
+        flow.Vm.SelectedProfileName = "Source";
+
+        flow.Vm.CloneProfileCommand.Execute(null);
+
+        Assert.Contains("Type a name for the copy", flow.Vm.Notice);
+        Assert.Equal(["Source"], flow.Store.List());
+    }
+
     [Fact]
     public async Task ImportingAFileThatIsNotAProfileExplainsAndShowsNoDialog()
     {
