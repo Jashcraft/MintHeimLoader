@@ -93,7 +93,7 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] private string _newProfileName = "";
     [ObservableProperty] private string? _selectedProfileName;
     [ObservableProperty] private string _activeProfileName = "none";
-    [ObservableProperty] private string _gameStatus;
+    [ObservableProperty] private string _gameStatus = "";
     [ObservableProperty] private int _updateCount;
 
     // Browse filters. The index properties line up with SortOrder / InstalledFilter.
