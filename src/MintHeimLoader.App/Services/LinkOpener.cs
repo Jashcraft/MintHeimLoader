@@ -29,6 +29,13 @@ public static class LinkOpener
     {
         try
         {
+            if (OperatingSystem.IsWindows())
+            {
+                // Windows hands a web address or folder to whatever the user has set as its default.
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                return;
+            }
+
             var start = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
             start.ArgumentList.Add(url); // as an argument, never through a shell
             Process.Start(start);

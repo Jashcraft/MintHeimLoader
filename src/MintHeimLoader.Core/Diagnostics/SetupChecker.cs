@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using MintHeimLoader.Core.Game;
 using MintHeimLoader.Core.Profiles;
 
 namespace MintHeimLoader.Core.Diagnostics;
@@ -56,7 +57,7 @@ public static partial class SetupChecker
     public const string NativeScript = "start_game_bepinex.sh";
 
     public static string LaunchOptionFor(LaunchMode mode) =>
-        mode == LaunchMode.Native ? NativeLaunchOption : RecommendedLaunchOption;
+        mode == LaunchMode.Native ? NativeLaunchOption : RecommendedLaunchOption; // not used on Windows, which needs none
 
     private static string[] RequiredLoaderFiles(LaunchMode mode) => mode == LaunchMode.Native
         ? [NativeScript, "doorstop_libs/libdoorstop_x64.so", "BepInEx/core/BepInEx.Preloader.dll"]
@@ -89,7 +90,7 @@ public static partial class SetupChecker
     private static CheckResult CheckGame(SetupInputs i) =>
         i.GameDirectory is null
             ? new("Valheim is installed", CheckState.Fail, "Valheim wasn't found in any Steam library.",
-                "If Valheim is installed, choose its folder (the one containing valheim.x86_64). Otherwise install it through Steam first.",
+                $"If Valheim is installed, choose its folder (the one containing {GameLocator.ExecutableName}). Otherwise install it through Steam first.",
                 OffersGameFolder: true)
             : new("Valheim is installed", CheckState.Pass, i.GameDirectory);
 
@@ -146,7 +147,7 @@ public static partial class SetupChecker
         if (entries.Count == 0)
             return new(title, CheckState.Warning, "This profile is active but empty.", "Install a mod from Browse.");
 
-        var broken = entries.Where(e => !IsLinkInto(Path.Combine(i.GameDirectory, e), Path.Combine(overlay, e))).ToList();
+        var broken = new ProfileActivator(i.GameDirectory).BrokenEntries(overlay);
         return broken.Count > 0
             ? new(title, CheckState.Fail, $"These links in Valheim's folder are missing or changed: {string.Join(", ", broken.Take(5))}.",
                 "Click \"Activate selected profile\" again to repair them.")
@@ -156,6 +157,11 @@ public static partial class SetupChecker
     private static CheckResult CheckLaunchOption(SetupInputs i)
     {
         const string title = "Steam launch option is set";
+
+        // winhttp.dll in the game folder is what loads BepInEx on Windows, so Steam needs no help.
+        if (i.Mode == LaunchMode.Windows)
+            return new("No Steam launch option is needed", CheckState.Pass, "On Windows BepInEx loads through winhttp.dll in the game folder.");
+
         var native = i.Mode == LaunchMode.Native;
         var wanted = LaunchOptionFor(i.Mode);
         var how = $"In Steam: right-click Valheim, Properties, General, Launch Options, then paste: {wanted}";
@@ -309,13 +315,5 @@ public static partial class SetupChecker
         return result;
     }
 
-    private static bool IsLinkInto(string linkPath, string expectedTarget)
-    {
-        var info = new FileInfo(linkPath);
-        var target = info.LinkTarget ?? new DirectoryInfo(linkPath).LinkTarget;
-        return target is not null && SamePath(target, expectedTarget);
-    }
-
-    private static bool SamePath(string a, string b) =>
-        string.Equals(Path.GetFullPath(a).TrimEnd('/'), Path.GetFullPath(b).TrimEnd('/'), StringComparison.Ordinal);
+    private static bool SamePath(string a, string b) => PathUtil.Same(a, b);
 }

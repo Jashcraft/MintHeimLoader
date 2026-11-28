@@ -145,7 +145,9 @@ public partial class SetupViewModel : ViewModelBase
     public bool HasGameLog => GameLogFolder is not null;
     public bool HasHangReport => HangReportPath is not null;
     public bool CanCaptureHang => GameRunning && !Capturing;
-    public bool ShowHangSection => GameRunning || HasHangReport;
+
+    /// <summary>Hang reports sample the game's threads through <c>/proc</c>, so they exist on Linux only.</summary>
+    public bool ShowHangSection => !OperatingSystem.IsWindows() && (GameRunning || HasHangReport);
     public bool NoLog => !HasLog;
 
     public string TabHeader => IssueCount > 0 ? $"Setup ({IssueCount})" : "Setup";

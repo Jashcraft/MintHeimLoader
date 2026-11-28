@@ -514,7 +514,7 @@
                                                     </TextBlock>
                                                     <SelectableTextBlock Text="{Binding GameFolder}" Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasGameFolder}" />
                                                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                                                               Text="The game's install folder. If it wasn't found, or you have more than one copy, choose the folder that contains valheim.x86_64." />
+                                                               Text="The game's install folder. If it wasn't found, or you have more than one copy, choose the folder that contains the game (valheim.exe on Windows, valheim.x86_64 on Linux)." />
                                                     <TextBlock Text="{Binding GameFolderMessage}" IsVisible="{Binding HasGameFolderMessage}"
                                                                Foreground="{StaticResource Warn}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
                                                 </StackPanel>

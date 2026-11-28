@@ -266,7 +266,7 @@ public partial class MainViewModel : ViewModelBase
         if (GameLocator.FromChoice(picked) is not { } folder)
         {
             Setup.GameFolderMessage = $"That doesn't look like a Valheim folder ({picked}). Pick the folder that contains " +
-                                      "valheim.x86_64, usually …/steamapps/common/Valheim.";
+                                      $"{GameLocator.ExecutableName}, usually …/steamapps/common/Valheim.";
             Status = Setup.GameFolderMessage;
             return;
         }
@@ -612,10 +612,10 @@ public partial class MainViewModel : ViewModelBase
     {
         try
         {
-            Process.Start(new ProcessStartInfo("xdg-open", $"steam://rungameid/{GameLocator.SteamAppId}")
-            {
-                UseShellExecute = false,
-            });
+            var steamUrl = $"steam://rungameid/{GameLocator.SteamAppId}";
+            Process.Start(OperatingSystem.IsWindows()
+                ? new ProcessStartInfo(steamUrl) { UseShellExecute = true } // Windows routes steam:// to Steam
+                : new ProcessStartInfo("xdg-open", steamUrl) { UseShellExecute = false });
             Status = "Asked Steam to start Valheim.";
         }
         catch (Exception ex)
@@ -659,7 +659,7 @@ public partial class MainViewModel : ViewModelBase
                 if (BepInExLog.Read(Path.Combine(profileOverlay, "BepInEx", "LogOutput.log")) is not { } profileLog) continue;
 
                 var isActive = active is not null
-                               && string.Equals(Path.GetFullPath(active).TrimEnd('/'), Path.GetFullPath(profileOverlay).TrimEnd('/'));
+                               && PathUtil.Same(active, profileOverlay);
                 seen.Add(LaunchHistory.ToRecord(name, profileLog, LaunchHistory.Classify(profileLog, running && isActive, now)));
             }
 
@@ -722,13 +722,13 @@ public partial class MainViewModel : ViewModelBase
     {
         try
         {
-            var running = GameLocator.FindGameProcess() is not null;
+            var running = GameLocator.FindRunningGame() is not null;
             if (!running && !_gameWasRunning) return;
 
             _gameWasRunning = running;
             RefreshSetup();
 
-            if (running && ActiveLaunchLog() is { ReachedMenu: false } log
+            if (running && !OperatingSystem.IsWindows() && ActiveLaunchLog() is { ReachedMenu: false } log
                 && DateTimeOffset.UtcNow - log.Modified >= LaunchHistory.StuckAfter
                 && _lastCapturedLaunch != (log.Started ?? log.Modified))
                 await CaptureHangAsync(automatic: true);
@@ -745,8 +745,8 @@ public partial class MainViewModel : ViewModelBase
 
     private async Task CaptureHangAsync(bool automatic)
     {
-        if (_capturingHang) return;
-        if (GameLocator.FindGameProcess() is not { } pid) { Status = "Valheim isn't running."; return; }
+        if (_capturingHang || OperatingSystem.IsWindows()) return; // sampling threads reads /proc, which Windows lacks
+        if (GameLocator.FindRunningGame() is not { } pid) { Status = "Valheim isn't running."; return; }
 
         _capturingHang = true;
         Setup.Capturing = true;

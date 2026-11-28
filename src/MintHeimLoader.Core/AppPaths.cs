@@ -15,16 +15,21 @@ public static class AppPaths
     public static string DataRoot => ResolveDataRoot(
         AppContext.BaseDirectory,
         Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) : null);
 
     /// <summary>
     /// Portable mode (a marker file in <paramref name="baseDirectory"/>) keeps data in <c>&lt;baseDirectory&gt;/data</c>.
+    /// On Windows (<paramref name="windowsLocalAppData"/> is given) it is <c>%LOCALAPPDATA%\MintHeimLoader</c>.
     /// Otherwise it follows the XDG spec: <c>$XDG_DATA_HOME/MintHeimLoader</c>, else <c>~/.local/share/MintHeimLoader</c>.
     /// </summary>
-    public static string ResolveDataRoot(string baseDirectory, string? xdgDataHome, string userProfile)
+    public static string ResolveDataRoot(string baseDirectory, string? xdgDataHome, string userProfile, string? windowsLocalAppData = null)
     {
         if (File.Exists(Path.Combine(baseDirectory, PortableMarker)))
             return Path.Combine(baseDirectory, "data");
+
+        if (!string.IsNullOrWhiteSpace(windowsLocalAppData))
+            return Path.Combine(windowsLocalAppData, "MintHeimLoader");
 
         var baseDir = !string.IsNullOrWhiteSpace(xdgDataHome)
             ? xdgDataHome

@@ -11,14 +11,20 @@ public enum LaunchMode
 
     /// <summary>The native <c>valheim.x86_64</c>: BepInEx loads through <c>start_game_bepinex.sh</c>.</summary>
     Native,
+
+    /// <summary>Valheim on Windows: <c>winhttp.dll</c> in the game folder loads BepInEx, with no launch option needed.</summary>
+    Windows,
 }
 
 public static class LaunchModeDetector
 {
     public const string NativeExecutable = "valheim.x86_64";
 
-    public static LaunchMode Detect(string? gameDirectory, string appId, IEnumerable<string> steamRoots)
+    /// <param name="windows">Whether this is Windows; by default whatever system we are running on.</param>
+    public static LaunchMode Detect(string? gameDirectory, string appId, IEnumerable<string> steamRoots, bool? windows = null)
     {
+        if (windows ?? OperatingSystem.IsWindows()) return LaunchMode.Windows;
+
         var hasNativeBuild = gameDirectory is not null && File.Exists(Path.Combine(gameDirectory, NativeExecutable));
         if (!hasNativeBuild) return LaunchMode.Proton;
 
