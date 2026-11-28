@@ -767,7 +767,7 @@ public class ProfileExportImportFlowTests
 
         await flow.Vm.ImportProfileCommand.ExecuteAsync(null);
 
-        Assert.Contains("Wait for the Thunderstore catalog", flow.Vm.Status);
+        Assert.Contains("Wait for the mod catalog", flow.Vm.Status);
         Assert.Null(flow.Dialogs.Shown);
         Assert.Equal(["Source"], flow.Store.List());
     }

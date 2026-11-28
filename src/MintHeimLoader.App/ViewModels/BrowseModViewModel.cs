@@ -25,7 +25,9 @@ public partial class BrowseModViewModel : ViewModelBase
     public string Owner => Package.Owner;
     public string Initial => Name.Length > 0 ? Name[..1].ToUpperInvariant() : "?";
     public string Description => Package.Description;
-    public string Meta => ModFormat.Meta(Package);
+
+    /// <summary>Hexium mods say so up front; Thunderstore is the default and needs no label.</summary>
+    public string Meta => Package.Source == ModSource.Hexium ? "Hexium  ·  " + ModFormat.Meta(Package) : ModFormat.Meta(Package);
     public bool IsDeprecated => Package.IsDeprecated;
     public string DeprecatedTag => Package.IsDeprecated ? "  deprecated" : "";
 

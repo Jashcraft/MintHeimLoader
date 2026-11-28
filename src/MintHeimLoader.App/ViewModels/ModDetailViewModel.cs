@@ -92,6 +92,8 @@ public partial class ModDetailViewModel : ViewModelBase
     [RelayCommand] private void Close() => _owner.CloseDetail();
     [RelayCommand(CanExecute = nameof(CanInstall))] private Task Install() => _owner.InstallAsync(Package);
     [RelayCommand] private void FilterByAuthor() => _owner.FilterByAuthor(Package.Owner);
+    public string PageButtonText => Package.Source == ModSource.Hexium ? "Hexium page" : "Thunderstore page";
+
     [RelayCommand] private void OpenPage() => LinkOpener.Open(Package.PageUrl);
     [RelayCommand] private void OpenWebsite() => LinkOpener.Open(Package.WebsiteUrl);
 }

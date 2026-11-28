@@ -27,6 +27,7 @@ public partial class MainViewModel : ViewModelBase
     private readonly ModInstaller _installer;
     private readonly ProfileImporter _importer;
     private readonly ThunderstoreClient _client;
+    private readonly ThunderstoreClient _hexium;
     private readonly AppSettingsStore _settings = new(Path.Combine(AppPaths.DataRoot, "settings.json"));
     private readonly Func<string?> _autoDetectGame;
     private string? _gameDirectory;
@@ -52,6 +53,7 @@ public partial class MainViewModel : ViewModelBase
         _installer = new ModInstaller(_store);
         _importer = new ProfileImporter(_store, _installer);
         _client = new ThunderstoreClient(new HttpClient(), AppPaths.CacheDirectory);
+        _hexium = new ThunderstoreClient(new HttpClient(), AppPaths.CacheDirectory, source: ModSource.Hexium);
 
         var chosen = _settings.Load().GameDirectory;
         var location = GameLocator.Resolve(chosen, _autoDetectGame);
@@ -99,7 +101,7 @@ public partial class MainViewModel : ViewModelBase
     // Browse filters. The index properties line up with SortOrder / InstalledFilter.
     private const string AllCategories = "All categories";
     private const int PageSize = 50;
-    private const string LoadingMessage = "Loading the Thunderstore catalog… the first launch downloads about 185 MB.";
+    private const string LoadingMessage = "Loading the Thunderstore and Hexium catalogs… the first launch downloads about 185 MB.";
     private int _browseLimit = PageSize;
 
     public IReadOnlyList<string> SortLabels { get; } =
@@ -136,7 +138,7 @@ public partial class MainViewModel : ViewModelBase
 
         Detail = new ModDetailViewModel(
             this, value.Package, value.IsInstalled, value.Icon,
-            p => _client.GetReadmeAsync(p.Owner, p.Name, p.Latest.Version));
+            p => (p.Source == ModSource.Hexium ? _hexium : _client).GetReadmeAsync(p.Owner, p.Name, p.Latest.Version));
     }
 
     internal void CloseDetail()
@@ -195,18 +197,26 @@ public partial class MainViewModel : ViewModelBase
 
             SelectedProfileName = Profiles.Contains(ActiveProfileName) ? ActiveProfileName : Profiles.FirstOrDefault();
 
-            await RunBusyAsync("Loading the Thunderstore catalog…", async () =>
+            await RunBusyAsync("Loading the Thunderstore and Hexium catalogs…", async () =>
             {
                 IsProgressIndeterminate = false;
                 var progress = new Progress<double>(p => Progress = p);
-                _catalog = await _client.LoadCatalogAsync(progress);
+                // Hexium is small and optional: if it can't be reached, Thunderstore alone still works.
+                var hexium = LoadHexiumAsync();
+                var thunderstore = await _client.LoadCatalogAsync(progress);
+                var extra = await hexium;
+                _catalog = extra is null ? thunderstore : new Catalog([.. thunderstore.Packages, .. extra.Packages]);
                 foreach (var category in CatalogSearch.Categories(_catalog)) Categories.Add(category);
-                Status = $"Catalog ready: {_catalog.Packages.Count:N0} Valheim packages" + _client.LastSource switch
+
+                var fromHexium = _catalog.Packages.Count(p => p.Source == ModSource.Hexium);
+                Status = $"Catalog ready: {_catalog.Packages.Count:N0} Valheim packages" +
+                         (fromHexium > 0 ? $" ({fromHexium:N0} from Hexium)" : "") + _client.LastSource switch
                 {
                     CatalogSource.SavedCopy => " (offline: using your saved copy).",
                     CatalogSource.Unchanged => " (up to date).",
                     _ => " (updated).",
                 };
+                if (extra is null) Status += " Hexium couldn't be reached, so its mods aren't listed.";
             });
 
             RefreshAll();
@@ -215,6 +225,19 @@ public partial class MainViewModel : ViewModelBase
         catch (Exception ex)
         {
             Status = "Startup failed: " + ex.Message;
+        }
+    }
+
+    private async Task<Catalog?> LoadHexiumAsync()
+    {
+        try
+        {
+            return await _hexium.LoadCatalogAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException
+                                       or System.IO.InvalidDataException or System.Text.Json.JsonException)
+        {
+            return null;
         }
     }
 
@@ -434,7 +457,7 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        if (_catalog is null) { Status = "Wait for the Thunderstore catalog to finish loading, then import again."; return; }
+        if (_catalog is null) { Status = "Wait for the mod catalog to finish loading, then import again."; return; }
 
         var dialog = new ImportProfileViewModel(
             archive, Profiles.ToList(), SelectedProfileName,
@@ -512,7 +535,7 @@ public partial class MainViewModel : ViewModelBase
     {
         if (_catalog?.Find(mod.FullName) is not { } package) return null;
 
-        // The recorded version if Thunderstore still has it; otherwise the newest, which the importer reports.
+        // The recorded version if it's still published; otherwise the newest, which the importer reports.
         var version = PackageVersion.TryParse(mod.Version, out var wanted) ? package.Find(wanted) : null;
         version ??= package.Latest;
 
@@ -940,7 +963,7 @@ public partial class MainViewModel : ViewModelBase
 
             var notes = new List<string>();
             if (plan.Missing.Count > 0)
-                notes.Add($"{plan.Missing.Count} dependencies are no longer on Thunderstore: {string.Join(", ", plan.Missing.Select(m => m.FullName))}");
+                notes.Add($"{plan.Missing.Count} dependencies are no longer available: {string.Join(", ", plan.Missing.Select(m => m.FullName))}");
             if (plan.Conflicts.Count > 0)
                 notes.Add($"version conflict resolved in favour of the newest for {string.Join(", ", plan.Conflicts.Select(c => c.FullName))}");
 

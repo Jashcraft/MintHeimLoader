@@ -154,7 +154,7 @@
                 <TabItem Header="Browse">
                     <DockPanel Margin="0,12,0,0">
                         <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
-                            <TextBox PlaceholderText="Search Thunderstore (name, author, description)…"
+                            <TextBox PlaceholderText="Search Thunderstore and Hexium (name, author, description)…"
                                      Text="{Binding SearchText}" />
 
                             <WrapPanel>
@@ -274,7 +274,7 @@
                                                     <WrapPanel>
                                                         <Button Classes="accent" Content="{Binding ButtonText}"
                                                                 Command="{Binding InstallCommand}" Margin="0,0,8,8" />
-                                                        <Button Classes="ghost" Content="Thunderstore page"
+                                                        <Button Classes="ghost" Content="{Binding PageButtonText}"
                                                                 Command="{Binding OpenPageCommand}" Margin="0,0,8,8" />
                                                         <Button Classes="ghost" Content="Website" IsVisible="{Binding HasWebsite}"
                                                                 Command="{Binding OpenWebsiteCommand}" Margin="0,0,8,8" />
@@ -536,7 +536,7 @@
                                                     </TextBlock>
                                                     <SelectableTextBlock Text="{Binding DownloadsFolder}" Classes="muted" FontSize="12" TextWrapping="Wrap" />
                                                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                                                               Text="The original mod zips from Thunderstore. Safe to delete: your profiles keep their own copy, and a mod is downloaded again the next time it's needed." />
+                                                               Text="The original mod zips from Thunderstore and Hexium. Safe to delete: your profiles keep their own copy, and a mod is downloaded again the next time it's needed." />
                                                 </StackPanel>
                                                 <Button Grid.Row="2" Grid.Column="1" Classes="ghost" Content="Open folder" VerticalAlignment="Top"
                                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"

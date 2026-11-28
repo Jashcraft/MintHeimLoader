@@ -43,7 +43,7 @@
                     </ScrollViewer>
                 </Border>
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsEditing}"
-                           Text="Mods are downloaded from Thunderstore at these versions. Settings files are copied from the file." />
+                           Text="Mods are downloaded from Thunderstore or Hexium at these versions. Settings files are copied from the file." />
             </StackPanel>
 
             <!-- Where it goes -->

@@ -6,10 +6,6 @@ using System.Text.Json.Serialization;
 
 namespace MintHeimLoader.Core.Thunderstore;
 
-/// <summary>
-/// Talks to the Thunderstore v1 package API. The Valheim list is roughly 185 MB of JSON,
-/// so it is streamed to a cache file and parsed incrementally rather than held as a string.
-/// </summary>
 /// <summary>Where the package list used for the last <see cref="ThunderstoreClient.LoadCatalogAsync"/> came from.</summary>
 public enum CatalogSource
 {
@@ -23,6 +19,11 @@ public enum CatalogSource
     SavedCopy,
 }
 
+/// <summary>
+/// Talks to a Thunderstore-style v1 package API: Thunderstore itself, or Hexium, which publishes the same format.
+/// Thunderstore's Valheim list is roughly 185 MB of JSON, so it is streamed to a cache file and parsed
+/// incrementally rather than held as a string.
+/// </summary>
 public sealed class ThunderstoreClient
 {
     public const string DefaultBaseUrl = "https://thunderstore.io";
@@ -31,20 +32,29 @@ public sealed class ThunderstoreClient
     private readonly string _cacheDirectory;
     private readonly string _community;
 
-    public ThunderstoreClient(HttpClient http, string cacheDirectory, string community = "valheim")
+    public ThunderstoreClient(
+        HttpClient http, string cacheDirectory, string community = "valheim", ModSource source = ModSource.Thunderstore)
     {
         _http = http;
         _cacheDirectory = cacheDirectory;
         _community = community;
-        if (_http.BaseAddress is null) _http.BaseAddress = new Uri(DefaultBaseUrl);
+        Source = source;
+        if (_http.BaseAddress is null)
+            _http.BaseAddress = new Uri(source == ModSource.Hexium ? $"https://{community}.hexium.gg" : DefaultBaseUrl);
         if (_http.DefaultRequestHeaders.UserAgent.Count == 0)
             _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("MintHeimLoader", "0.1"));
     }
 
+    /// <summary>The site this client reads.</summary>
+    public ModSource Source { get; }
+
     /// <summary>Set by <see cref="LoadCatalogAsync"/>.</summary>
     public CatalogSource LastSource { get; private set; }
 
-    private string CachePath => Path.Combine(_cacheDirectory, $"{_community}-packages.json");
+    // Thunderstore keeps its original file name so existing caches are still used.
+    private string CachePath => Path.Combine(_cacheDirectory,
+        Source == ModSource.Hexium ? $"hexium-{_community}-packages.json" : $"{_community}-packages.json");
+    private string CatalogPath => Source == ModSource.Hexium ? "/api/v1/package/" : $"/c/{_community}/api/v1/package/";
     private string StampPath => CachePath + ".last-modified";
 
     /// <summary>
@@ -67,12 +77,12 @@ public sealed class ThunderstoreClient
         }
 
         await using var stream = File.OpenRead(CachePath);
-        return await ParseCatalogAsync(stream, ct).ConfigureAwait(false);
+        return await ParseCatalogAsync(stream, Source, ct).ConfigureAwait(false);
     }
 
     private async Task<CatalogSource> RefreshCacheAsync(IProgress<double>? progress, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/c/{_community}/api/v1/package/");
+        using var request = new HttpRequestMessage(HttpMethod.Get, CatalogPath);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
         // The list is ~185 MB as plain JSON but ~15 MB gzipped. Decompressing here rather than via the handler
@@ -139,7 +149,10 @@ public sealed class ThunderstoreClient
         }
     }
 
-    public static async Task<Catalog> ParseCatalogAsync(Stream json, CancellationToken ct = default)
+    public static Task<Catalog> ParseCatalogAsync(Stream json, CancellationToken ct = default) =>
+        ParseCatalogAsync(json, ModSource.Thunderstore, ct);
+
+    public static async Task<Catalog> ParseCatalogAsync(Stream json, ModSource source, CancellationToken ct = default)
     {
         var packages = new List<ModPackage>();
 
@@ -152,7 +165,7 @@ public sealed class ThunderstoreClient
             var versions = new List<ModVersion>(dto.Versions.Count);
             foreach (var v in dto.Versions)
             {
-                if (!PackageVersion.TryParse(v.VersionNumber, out var number) || v.DownloadUrl is null) continue;
+                if (!PackageVersion.TryParse(v.VersionNumber, out var number) || !IsHttps(v.DownloadUrl)) continue;
 
                 var deps = new List<PackageReference>();
                 foreach (var d in v.Dependencies ?? [])
@@ -170,11 +183,15 @@ public sealed class ThunderstoreClient
                 dto.Owner, dto.Name, latest.Description ?? "", latest.Icon,
                 dto.RatingScore, dto.IsDeprecated, dto.Categories ?? [], versions,
                 dto.Versions.Sum(v => v.Downloads), updated,
-                string.IsNullOrWhiteSpace(latest.WebsiteUrl) ? null : latest.WebsiteUrl));
+                string.IsNullOrWhiteSpace(latest.WebsiteUrl) ? null : latest.WebsiteUrl, source));
         }
 
         return new Catalog(packages);
     }
+
+    /// <summary>Downloads only come from secure addresses, whatever a package list says.</summary>
+    private static bool IsHttps(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
     private readonly Dictionary<string, string?> _readmes = new(StringComparer.OrdinalIgnoreCase);
 

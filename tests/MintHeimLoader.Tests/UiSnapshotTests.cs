@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using MintHeimLoader.App.Controls;
 using MintHeimLoader.Core.Diagnostics;
 using MintHeimLoader.Core.Profiles;
+using MintHeimLoader.Core.Thunderstore;
 using MintHeimLoader.App.ViewModels;
 using MintHeimLoader.App.Views;
 
@@ -458,6 +459,17 @@ public class UiSnapshotTests
             await WaitFor(() => vm.Browse.Any(b => b.Icon is not null), 15000);
             await WaitFor(() => false, 2500);
             Capture(window, Out("browse.png"));
+
+            // A mod that only exists on Hexium sits in the same list, tagged with where it comes from.
+            vm.SearchText = "forge of potential";
+            var hexiumMod = vm.Browse.FirstOrDefault(b => b.Package.Source == ModSource.Hexium);
+            if (hexiumMod is not null)
+            {
+                vm.SelectedBrowseMod = hexiumMod;
+                await WaitFor(() => !vm.Detail!.IsLoadingReadme);
+                await WaitFor(() => false, 1500);
+                Capture(window, Out("browse-hexium.png"));
+            }
 
             tabs.SelectedIndex = 2;
             await WaitFor(() => false, 500);

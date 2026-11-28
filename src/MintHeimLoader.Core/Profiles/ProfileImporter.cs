@@ -77,7 +77,7 @@ public sealed class ProfileImporter(ProfileStore store, ModInstaller installer)
                     var fetched = await fetch(mod, new DirectProgress<double>(f => Report(ModImportState.Downloading, f)), ct).ConfigureAwait(false);
                     if (fetched is null)
                     {
-                        failed.Add($"{mod.FullName} {mod.Version}: no longer on Thunderstore");
+                        failed.Add($"{mod.FullName} {mod.Version}: no longer available");
                         Report(ModImportState.Failed);
                         continue;
                     }
@@ -88,7 +88,7 @@ public sealed class ProfileImporter(ProfileStore store, ModInstaller installer)
                     Report(ModImportState.Installed);
 
                     if (fetched.Version != mod.Version)
-                        notes.Add($"{mod.FullName} {mod.Version} is gone from Thunderstore, so {fetched.Version} was installed instead.");
+                        notes.Add($"{mod.FullName} {mod.Version} is no longer available, so {fetched.Version} was installed instead.");
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException
                                                || (ex is TaskCanceledException && !ct.IsCancellationRequested))

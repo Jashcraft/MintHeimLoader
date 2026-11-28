@@ -27,12 +27,13 @@ and shows you what went wrong when a launch doesn't work.
   server, one for experiments. Copy a profile before you try something risky.
 - **Hot-swap.** Activating a profile links it into Valheim's folder; switching to another one takes a moment and
   never overwrites real game files. A ★ marks the profile that is loaded right now.
-- **Browse and install.** Search the Thunderstore catalog, read a mod's details, and install it with its
-  dependencies resolved automatically.
+- **Browse and install.** Search [Thunderstore](https://thunderstore.io/c/valheim/) and
+  [Hexium](https://valheim.hexium.gg/) together in one list, read a mod's details, and install it with its
+  dependencies resolved automatically, even when a mod on one site depends on a library from the other.
 - **Updates.** See which installed mods have a newer version and update them.
 - **Load order.** Reorder mods and switch individual ones on or off without uninstalling them.
 - **Share a profile.** Export a profile to a small `.mhprofile` file; whoever imports it gets the same mods
-  (downloaded fresh from Thunderstore) and the same settings. Logs are never included in an export.
+  (downloaded fresh from Thunderstore or Hexium) and the same settings. Logs are never included in an export.
 - **"Is it working?" tab.** A checklist that tells you whether Valheim was found, BepInEx is installed, the profile
   is active, the Steam launch option is right, and the game reached the main menu. It reads BepInEx's log, lists
   the mods that loaded, highlights errors, keeps a history of past launches, and can take a report when the game
@@ -44,7 +45,7 @@ and shows you what went wrong when a launch doesn't work.
 
 | | |
 | --- | --- |
-| ![Browse Thunderstore](docs/screenshots/browse.png)<br>**Browse** Thunderstore and read a mod's details before installing | ![The Is it working checklist](docs/screenshots/setup.png)<br>**Setup** checks that everything is wired up and the game reached the menu |
+| ![Browse Thunderstore](docs/screenshots/browse.png)<br>**Browse** Thunderstore and Hexium together and read a mod's details before installing | ![The Is it working checklist](docs/screenshots/setup.png)<br>**Setup** checks that everything is wired up and the game reached the menu |
 | ![Importing a shared profile](docs/screenshots/import.png)<br>**Import** a shared profile and watch each mod install | |
 
 ## Install
@@ -87,7 +88,7 @@ Other ways to get a build:
 
 ## How to use it
 
-1. **Open the app.** On first run it downloads the Thunderstore catalog (about 185 MB, once) and finds your Valheim
+1. **Open the app.** On first run it downloads the Thunderstore catalog (about 185 MB, once) and Hexium's (a couple of MB) and finds your Valheim
    install through Steam. If it can't, open the **Setup** tab and choose the folder that contains `valheim.x86_64`.
 2. **Make a profile.** Type a name in the sidebar and click **New**.
 3. **Add mods.** Open **Browse**, find a mod, and install it. Its dependencies come along. BepInEx itself is
@@ -129,8 +130,11 @@ hang reports can be cleared from *Files and folders → Logs and history*.
   item of the overlay. The links are recorded so they can be removed exactly; real files in the game folder are
   never touched or overwritten, and a conflict is detected before anything is changed. Deactivating removes the
   links and leaves vanilla Valheim.
-- **Mods come from Thunderstore.** The catalog is cached locally, dependencies are resolved from it, and each mod
-  zip is unpacked using the same layout rules other Thunderstore managers use. Downloaded zips are cached in
+- **Mods come from Thunderstore and Hexium.** Hexium publishes the same package format, so the app reads both
+  catalogs and merges them into one list. When a mod is on both sites, the site that is still updating it wins
+  (Thunderstore on a tie), and older releases from either stay installable. Hexium mods are labelled in the list.
+  If Hexium can't be reached, Thunderstore keeps working. Dependencies are resolved across both catalogs, and each
+  mod zip is unpacked using the same layout rules other Thunderstore managers use. Download links must be HTTPS. Downloaded zips are cached in
   `~/.local/share/MintHeimLoader/cache/downloads` and are safe to delete; they are fetched again when needed.
 - **Launching.** The native build is started through BepInEx's `start_game_bepinex.sh`; the Proton build through
   the `winhttp.dll` override. The app detects which one you use from your Steam configuration.
@@ -148,7 +152,7 @@ hang reports can be cleared from *Files and folders → Logs and history*.
 | UI | [Avalonia](https://avaloniaui.net/) 12 with the Fluent 2 theme, Inter font |
 | MVVM | [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) |
 | Markdown (mod readmes) | [Markdig](https://github.com/xoofx/markdig) |
-| Mod source | [Thunderstore](https://thunderstore.io/) API |
+| Mod sources | [Thunderstore](https://thunderstore.io/) and [Hexium](https://hexium.gg/) (same package API) |
 | Mod loader | [BepInEx](https://github.com/BepInEx/BepInEx) (via `denikson-BepInExPack_Valheim`) |
 | Tests | xUnit, plus Avalonia.Headless for rendering the UI |
 | Packaging | Self-contained `dotnet publish`, `.deb` built with `dpkg-deb` |
