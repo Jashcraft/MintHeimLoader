@@ -190,7 +190,7 @@ public sealed class ThunderstoreClient
     }
 
     /// <summary>Downloads only come from secure addresses, whatever a package list says.</summary>
-    private static bool IsHttps(string? url) =>
+    private static bool IsHttps([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
     private readonly Dictionary<string, string?> _readmes = new(StringComparer.OrdinalIgnoreCase);
